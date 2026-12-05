@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forkability Passport: check that a repository really runs</title>
+<meta name="description" content="Clone a repository, run its install, build and tests in a locked-down container, and get an offline passport with the evidence. Free, open source CLI.">
+<link rel="canonical" href="https://halilberkayy.github.io/forkability/">
+<meta name="theme-color" content="#0c1a25">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Forkability Passport">
+<meta property="og:title" content="Forkability Passport: make every repository prove it works">
+<meta property="og:description" content="Install, build and test a repository in a clean container and keep the evidence in an offline passport.">
+<meta property="og:url" content="https://halilberkayy.github.io/forkability/">
+<meta property="og:image" content="https://halilberkayy.github.io/forkability/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Forkability Passport: a repository passport stamped with install, build and test results">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/instrument-400-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"SoftwareApplication","name":"Forkability Passport","url":"https://halilberkayy.github.io/forkability/","description":"A command-line tool that checks whether a repository can be installed, built and tested in a clean environment, and records the evidence in an offline HTML, JSON and SVG passport.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","softwareVersion":"0.1.0","softwareRequirements":"Node.js 22 or newer; Docker for isolated execution","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","image":"https://halilberkayy.github.io/forkability/social-preview.png","downloadUrl":"https://github.com/halilberkayy/forkability","author":{"@id":"#author"}},
+{"@type":"SoftwareSourceCode","name":"Forkability Passport source code","codeRepository":"https://github.com/halilberkayy/forkability","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://opensource.org/licenses/MIT","author":{"@id":"#author"}},
+{"@type":"Person","@id":"#author","name":"Halil Berkay Şahin","url":"https://github.com/halilberkayy"}
+]}
+</script>
+<style>
+@font-face{font-family:'Instrument Sans';src:url(fonts/instrument-400-700-normal.woff2) format('woff2');font-weight:400 700;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url(fonts/jetbrains-400-normal.woff2) format('woff2');font-weight:400 600;font-display:swap}
+:root{--navy:#0c1a25;--navy-2:#122633;--line:#26404d;--text:#ecebe4;--muted:#b4c0c4;--gold:#d9b56a;--gold-2:#e8c98a;--cream:#eee8d8;--ink:#16303c;--stamp:#9b2f22;
+  --sans:'Instrument Sans',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;margin:0}
+img{max-width:100%;height:auto}
+.hero>*,.two>*{min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{background:var(--navy);color:var(--text);font:17px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--gold-2)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:4px}
+code{font-family:var(--mono);font-size:.86em}
+.wrap{width:min(1160px,100% - 48px);margin-inline:auto}
+header.nav{position:sticky;top:0;z-index:10;background:rgb(12 26 37 / .95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:19px;text-decoration:none;color:var(--text)}
+.nav nav{display:flex;gap:22px;margin-left:auto;font-size:15px}
+.nav nav a{text-decoration:none;color:var(--muted)} .nav nav a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;font:650 15px var(--sans);padding:10px 16px;border-radius:4px;text-decoration:none;border:1.5px solid transparent;cursor:pointer;transition:background .15s,transform .12s}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--gold);color:var(--navy)} .btn-primary:hover{background:var(--gold-2)}
+.btn-ghost{border-color:var(--line);color:var(--text);background:transparent} .btn-ghost:hover{border-color:var(--muted)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:64px;align-items:center;padding:72px 0 96px}
+h1{font-size:clamp(46px,6vw,84px);line-height:.95;letter-spacing:-.055em;font-weight:700;max-width:11ch}
+h1 span{color:var(--gold)}
+.lead{margin-top:24px;font-size:20px;line-height:1.5;color:var(--muted);max-width:38ch}
+.cmd{margin-top:30px;display:flex;align-items:center;gap:10px;background:var(--navy-2);border:1px solid var(--line);border-radius:4px;padding:7px 7px 7px 16px;max-width:520px}
+.cmd code{flex:1;font-size:15px;color:var(--text);white-space:normal;overflow-wrap:break-word}
+.actions{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+.pass{background:var(--cream);color:var(--ink);border:7px double #8f7a49;border-radius:10px;padding:34px;transform:rotate(1.5deg);box-shadow:8px 10px 0 #071119;position:relative}
+.pass h2{font-size:30px;letter-spacing:-.03em;line-height:1.1;margin:14px 0 6px}
+.pass .src{font:14px var(--mono);color:#3d5560}
+.pass dl{margin-top:18px;border-block:1px solid #b9ad8c;padding:10px 0;font:14.5px/2 var(--mono)}
+.pass dl div{display:flex;justify-content:space-between}
+.pass .stamp{display:inline-block;margin-top:20px;border:3px solid var(--stamp);color:var(--stamp);font:700 18px var(--mono);letter-spacing:.18em;padding:4px 12px;transform:rotate(-4deg)}
+.pass .meta{margin-top:12px;font:13.5px var(--mono);color:#3d5560}
+section{padding:96px 0}
+h2.h{font-size:clamp(32px,3.8vw,48px);line-height:1.05;letter-spacing:-.04em;font-weight:700;max-width:20ch}
+.sub{margin-top:14px;color:var(--muted);max-width:62ch;font-size:18px}
+.band{background:var(--navy-2);border-block:1px solid var(--line)}
+table{margin-top:30px;width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:13px 16px 13px 0;vertical-align:top}
+th{font-size:14px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--gold)}
+tbody tr+tr td{border-top:1px solid var(--line)}
+td{color:var(--muted)} td:first-child{color:var(--text)}
+td code{white-space:nowrap;color:var(--text)}
+.status{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:32px}
+.status div{border:1px solid var(--line);border-radius:4px;padding:16px}
+.status b{display:block;font:600 13px var(--mono);letter-spacing:.06em;color:var(--gold)}
+.status p{margin-top:8px;font-size:15px;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start;margin-top:34px}
+pre{background:#071119;border:1px solid var(--line);border-radius:4px;padding:20px 22px;overflow-x:auto;font:13.5px/1.75 var(--mono);color:#d5dbd8}
+pre .c{color:#7f9299} pre .g{color:var(--gold)}
+.list{display:grid;gap:12px;padding:0;list-style:none}
+.list li{padding-left:22px;position:relative;color:var(--muted)}
+.list li::before{content:'';position:absolute;left:0;top:.72em;width:10px;height:2px;background:var(--gold)}
+.list b{color:var(--text);font-weight:600}
+.faq>*{max-width:820px}
+details{border-top:1px solid var(--line);padding:20px 0}
+details:last-child{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:650;font-size:20px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::after{content:'+';color:var(--gold);font-weight:400}
+details[open] summary::after{content:'−'}
+details p{margin-top:10px;color:var(--muted);max-width:68ch}
+footer{padding:36px 0 56px;color:var(--muted);font-size:15px;border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between}
+@media (max-width:980px){.hero{grid-template-columns:1fr}.two{grid-template-columns:1fr}.status{grid-template-columns:1fr 1fr}.nav nav a.opt{display:none}}
+@media (max-width:600px){td code{white-space:normal;overflow-wrap:anywhere}th,td{padding-right:10px}.status{grid-template-columns:1fr}}
+@media (max-width:560px){.nav nav{display:none}.nav .btn{margin-left:auto}.cmd{flex-wrap:wrap;padding:12px}.cmd code{flex-basis:100%}.cmd button{width:100%}.pass{transform:none;padding:24px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+  <a class="brand" href="./"><img src="logo.svg" alt="" width="30" height="34">Forkability Passport</a>
+  <nav aria-label="Main"><a class="opt" href="#modes">Execution</a><a class="opt" href="#scoring">Scoring</a><a class="opt" href="#security">Security</a><a href="#faq">FAQ</a><a href="https://github.com/halilberkayy/forkability">GitHub</a></nav>
+  <a class="btn btn-primary" href="#install">Install</a>
+</div></header>
+
+<main>
+<div class="wrap hero">
+  <div>
+    <h1>Make every repository <span>prove it works.</span></h1>
+    <p class="lead">Clone it, install it, build it and run its tests in a clean container. Keep the evidence in a passport anyone can read offline.</p>
+    <div class="cmd" id="install"><code>npx forkability-passport scan .</code><button class="btn btn-primary" data-copy="npx forkability-passport scan .">Copy</button></div>
+    <div class="actions"><a class="btn btn-ghost" href="demo/forkability-report.html">Open the example passport</a><a class="btn btn-ghost" href="https://github.com/halilberkayy/forkability">View on GitHub</a></div>
+  </div>
+  <article class="pass" aria-label="Recorded result for the working fixture">
+    <img src="logo.svg" width="40" height="45" alt="">
+    <h2>Repository passport</h2>
+    <p class="src">tests/fixtures/working</p>
+    <dl><div><dt>Installation</dt><dd>PASSED</dd></div><div><dt>Build</dt><dd>PASSED</dd></div><div><dt>Tests</dt><dd>PASSED</dd></div></dl>
+    <span class="stamp">VERIFIED</span>
+    <p class="meta">100/100, local execution</p>
+  </article>
+</div>
+
+<section id="modes" class="band"><div class="wrap">
+  <h2 class="h">Static first, execution only when you ask</h2>
+  <p class="sub">The question is simple: if someone clones this repository today, can they get it running? A scan only reads files until you choose how its commands may run.</p>
+  <table>
+    <thead><tr><th>Mode</th><th>What runs</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td><code>scan .</code></td><td>Nothing. Manifests, lockfiles, scripts, runtimes, README commands and environment names are read.</td><td>Read-only inspection</td></tr>
+      <tr><td><code>scan . --docker</code></td><td>Install, build and test commands found in the project itself, never commands copied from the README.</td><td>Disposable container, network off</td></tr>
+      <tr><td><code>scan . --docker --network</code></td><td>The same, with network allowed for the install step only. The container is disconnected before build and tests.</td><td>Disposable container</td></tr>
+      <tr><td><code>scan . --unsafe-local</code></td><td>The same commands, for code you already trust.</td><td>Your machine, your permissions</td></tr>
+    </tbody>
+  </table>
+  <div class="status">
+    <div><b>VERIFIED</b><p>Install, build and tests all ran and passed.</p></div>
+    <div><b>PARTIALLY VERIFIED</b><p>Some stages passed, the rest could not be checked.</p></div>
+    <div><b>FAILED</b><p>A command ran and exited with an error.</p></div>
+    <div><b>BLOCKED</b><p>Something outside the repo stopped it, such as no network for dependencies.</p></div>
+    <div><b>NOT VERIFIED</b><p>No supported command could run. A skipped test never counts as passed.</p></div>
+  </div>
+</div></section>
+
+<section id="scoring" class="wrap">
+  <h2 class="h">A score you can check line by line</h2>
+  <p class="sub">Each row earns its full weight or nothing. Untested stages earn zero, and a static-only scan is labelled as such and cannot pass 35.</p>
+  <table>
+    <thead><tr><th>Category</th><th>Points</th><th>Earned when</th></tr></thead>
+    <tbody>
+      <tr><td>Repository setup</td><td>15</td><td>Every project has a recognized manifest and a README.</td></tr>
+      <tr><td>Installation</td><td>20</td><td>The install command exits successfully.</td></tr>
+      <tr><td>Build</td><td>25</td><td>The declared build command succeeds.</td></tr>
+      <tr><td>Tests</td><td>20</td><td>The test command succeeds without a skipped or empty test summary.</td></tr>
+      <tr><td>Documentation</td><td>10</td><td>The README names commands that match the project, with no mismatch.</td></tr>
+      <tr><td>Environment</td><td>10</td><td>A runtime is declared and every environment name the code reads is in <code>.env.example</code>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="security" class="band"><div class="wrap">
+  <h2 class="h">Locked down by default</h2>
+  <div class="two">
+    <ul class="list">
+      <li><b>Non-root container</b> with every capability dropped and no new privileges.</li>
+      <li><b>Read-only source and root filesystem</b>, small writable tmpfs for the work.</li>
+      <li><b>Limits</b> on CPU, memory, processes and time per command.</li>
+      <li><b>No network</b> unless you pass <code>--network</code>, and never after install.</li>
+      <li><b>No home folder, Docker socket or host credentials</b> inside the container.</li>
+      <li><b>A repository cannot change these settings.</b> Only a config file you name with <code>--config</code> is read.</li>
+    </ul>
+    <div>
+      <p class="sub" style="margin-top:0">Docker shares the host kernel, so it is not an absolute boundary. For code you do not trust, run scans on a disposable VM or CI runner.</p>
+<pre><span class="c"># .github/workflows/forkability.yml (steps)</span>
+- uses: actions/checkout@v7
+  with:
+    persist-credentials: false
+- uses: <span class="g">halilberkayy/forkability@v1</span>
+  with:
+    repository: .
+    static-only: 'true'
+    fail-below: '0'</pre>
+    </div>
+  </div>
+</div></section>
+
+<section id="faq" class="wrap faq">
+  <h2 class="h">Questions</h2>
+  <div style="margin-top:28px">
+    <details><summary>Does it run code from the repository by default?</summary><p>No. The default scan only reads files. Commands run only with <code>--docker</code> or <code>--unsafe-local</code>, and even then only install, build and test commands declared by the project, never commands copied from its README.</p></details>
+    <details><summary>Why does installation say BLOCKED?</summary><p>The container starts without network and with an empty package cache. A project with dependencies cannot install offline, which says nothing about the project, so the stage is BLOCKED instead of FAILED. Rerun with <code>--network</code> to let the install step download packages.</p></details>
+    <details><summary>Which ecosystems can it actually run?</summary><p>Version 0.1 runs one npm project with a lockfile, or one Python project with <code>requirements.txt</code>. Rust, Go, Java, Flutter, PHP and Ruby projects get static inspection and are labelled that way, never scored as if they ran.</p></details>
+    <details><summary>How is this different from CI or a code quality scanner?</summary><p>Your CI runs on a machine its maintainers configured. Forkability starts from a clean clone the way a new contributor would, and checks that the README matches what the project really does. It does not grade code style or scan for vulnerabilities.</p></details>
+    <details><summary>How do I show the result in my README?</summary><p>Every scan writes <code>forkability-badge.svg</code> next to the HTML and JSON reports. <code>forkability badge</code> prints a Markdown snippet. The badge is generated locally and links to a report you host yourself.</p></details>
+  </div>
+</section>
+
+<section class="wrap" style="border-top:1px solid var(--line)">
+  <h2 class="h">Check a repository before you fork it</h2>
+  <div class="cmd" style="max-width:640px"><code>npx forkability-passport scan https://github.com/owner/repo</code><button class="btn btn-primary" data-copy="npx forkability-passport scan https://github.com/owner/repo">Copy</button></div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span>Forkability Passport is MIT licensed. Made by <a href="https://github.com/halilberkayy">Halil Berkay Şahin</a>.</span>
+  <span>Also by the author: <a href="https://halilberkayy.github.io/groundfile/">Groundfile</a>, <a href="https://halilberkayy.github.io/designdrift/">Designdrift</a>, <a href="https://halilberkayy.github.io/shipstory/">Shipstory</a>, <a href="https://halilberkayy.github.io/secretfog/">secretfog</a></span>
+</div></footer>
+
+<script>
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch { b.textContent = 'Select and copy'; }
+    setTimeout(() => (b.textContent = 'Copy'), 1600);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+{
+  "version": "0.1.0",
+  "timestamp": "2026-12-05T17:33:29.081Z",
+  "source": "working",
+  "revision": null,
+  "snapshotHash": "4720fbd81c0c30c372131e5128ce058d81fd5a653663cec30c4f3ec046957961",
+  "node": "v26.13.1",
+  "mode": "local",
+  "network": false,
+  "timeout": 120,
+  "memoryMiB": 768,
+  "cpus": 1,
+  "projects": [
+    {
+      "path": ".",
+      "ecosystem": "Node",
+      "manifest": "package.json",
+      "files": [
+        "README.md",
+        "package-lock.json",
+        "package.json"
+      ],
+      "manager": "npm",
+      "scripts": [
+        "build",
+        "test"
+      ],
+      "runtime": [
+        "Node >=22"
+      ],
+      "frameworks": [],
+      "env": [],
+      "missingEnv": [],
+      "testTools": [],
+      "docs": [
+        "npm ci",
+        "npm run build",
+        "npm test"
+      ],
+      "mismatches": []
+    }
+  ],
+  "stages": [
+    {
+      "name": "Installation",
+      "status": "PASSED",
+      "evidence": "Exit 0",
+      "command": "npm ci --no-audit --no-fund --offline"
+    },
+    {
+      "name": "Build",
+      "status": "PASSED",
+      "evidence": "Exit 0",
+      "command": "npm run build"
+    },
+    {
+      "name": "Tests",
+      "status": "PASSED",
+      "evidence": "Exit 0",
+      "command": "npm run test"
+    }
+  ],
+  "categories": [
+    {
+      "name": "Repository setup",
+      "score": 15,
+      "max": 15,
+      "status": "OBSERVED",
+      "evidence": "Manifest and README in every project directory"
+    },
+    {
+      "name": "Installation",
+      "score": 20,
+      "max": 20,
+      "status": "PASSED",
+      "evidence": "Exit 0"
+    },
+    {
+      "name": "Build",
+      "score": 25,
+      "max": 25,
+      "status": "PASSED",
+      "evidence": "Exit 0"
+    },
+    {
+      "name": "Tests",
+      "score": 20,
+      "max": 20,
+      "status": "PASSED",
+      "evidence": "Exit 0"
+    },
+    {
+      "name": "Documentation",
+      "score": 10,
+      "max": 10,
+      "status": "OBSERVED",
+      "evidence": "Recognized commands and no detected mismatch in every project"
+    },
+    {
+      "name": "Environment",
+      "score": 10,
+      "max": 10,
+      "status": "OBSERVED",
+      "evidence": "Runtime declared and discovered environment names documented in every project"
+    }
+  ],
+  "score": 100,
+  "status": "VERIFIED"
+}

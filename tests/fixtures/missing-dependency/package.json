@@ -1,0 +1,15 @@
+{
+  "name": "missing-dependency",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node --check sum.js",
+    "test": "node --test sum.test.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "missing-local": "file:./absent"
+  }
+}

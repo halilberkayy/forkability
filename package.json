@@ -1,0 +1,36 @@
+{
+  "name": "forkability-passport",
+  "version": "0.1.0",
+  "description": "Verify repository onboarding with local execution evidence.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Halil Berkay Şahin (https://github.com/halilberkayy)",
+  "repository": "github:halilberkayy/forkability",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "forkability": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "docs/SCORING.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint src tests/passport.test.ts",
+    "format": "biome format --write src tests/passport.test.ts",
+    "test": "npm run build && vitest run tests/passport.test.ts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

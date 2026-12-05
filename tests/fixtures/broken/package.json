@@ -1,0 +1,12 @@
+{
+  "name": "broken",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node --check absent.js",
+    "test": "node --test sum.test.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

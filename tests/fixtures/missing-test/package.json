@@ -1,0 +1,11 @@
+{
+  "name": "missing-test",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node --check sum.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

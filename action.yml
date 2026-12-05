@@ -1,0 +1,56 @@
+name: Forkability Passport
+description: Verify repository setup and save a passport
+inputs:
+  repository:
+    description: Directory to inspect
+    default: '.'
+  docker:
+    description: Run npm verification in Docker
+    default: 'false'
+  static-only:
+    description: Force static inspection
+    default: 'false'
+  timeout:
+    description: Seconds per command
+    default: '120'
+  output:
+    description: Report directory relative to workspace
+    default: forkability-output
+  fail-below:
+    description: Minimum score
+    default: '0'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts && npm run build
+    - id: passport
+      shell: bash
+      env:
+        FP_ACTION: ${{ github.action_path }}
+        FP_SOURCE: ${{ inputs.repository }}
+        FP_OUTPUT: ${{ inputs.output }}
+        FP_DOCKER: ${{ inputs.docker }}
+        FP_STATIC: ${{ inputs.static-only }}
+        FP_TIMEOUT: ${{ inputs.timeout }}
+        FP_THRESHOLD: ${{ inputs.fail-below }}
+      run: |
+        # Upload only reports created by this invocation.
+        node -e 'const fs=require("node:fs"),p=require("node:path"),d=process.env.FP_OUTPUT;if(!d||p.isAbsolute(d)||d.split(/[\\/]/).some(x=>!x||x==="."||x==="..")||/[^a-zA-Z0-9_./-]/.test(d))throw Error("Choose a relative output directory");let dir=process.cwd();for(const part of d.split("/")){dir=p.join(dir,part);if(fs.lstatSync(dir,{throwIfNoEntry:false})?.isSymbolicLink())throw Error("Output contains a symlink")}'
+        mode=--static-only
+        if [[ "$FP_STATIC" = false && "$FP_DOCKER" = true ]]; then mode=--docker; fi
+        node "$FP_ACTION/dist/cli/index.js" scan "$mode" --output "$FP_OUTPUT" --timeout "$FP_TIMEOUT" --fail-below "$FP_THRESHOLD" -- "$FP_SOURCE" || status=$?
+        if [[ "${status:-0}" -lt 2 && -f "$FP_OUTPUT/forkability-report.json" ]]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log("## Forkability Passport\n\n"+r.status+" | "+r.score+"/100")' "$FP_OUTPUT/forkability-report.json" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "${status:-0}"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always() && steps.passport.outputs.ready == 'true'
+      with:
+        name: forkability-passport-${{ github.job }}-${{ strategy.job-index || '0' }}
+        path: |
+          ${{ inputs.output }}/forkability-report.json
+          ${{ inputs.output }}/forkability-report.html
+          ${{ inputs.output }}/forkability-badge.svg

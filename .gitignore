@@ -1,0 +1,10 @@
+node_modules/
+dist/
+forkability-output/
+*.tgz
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
