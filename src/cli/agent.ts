@@ -7,7 +7,6 @@ import { evidence } from "../verify/evidence.js";
 import { evaluate, defaultPolicy } from "../verify/gate.js";
 import {
 	captureBaseline,
-	latest,
 	summarize,
 	verify,
 	type RunOptions,
@@ -150,11 +149,8 @@ async function stopHook(options: RunOptions) {
 	const root = input.cwd ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 	if (!existsSync(join(root, ".forkability", "baseline.json"))) return 0;
 	try {
-		const cached = await latest(root);
-		const summary =
-			cached?.fresh && cached.summary
-				? cached.summary
-				: (await verify(root, options)).summary;
+		// Stored results sit inside the checkout, so they never decide the hook.
+		const { summary } = await verify(root, options);
 		if (summary.gate !== "FAIL") return 0;
 		const lines = [
 			"Forkability verification failed for the current files. Fix these before finishing, or explain why they are expected:",

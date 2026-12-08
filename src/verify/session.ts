@@ -98,31 +98,6 @@ async function readEvidence(path: string): Promise<Evidence | null> {
 	return evidence.parse(JSON.parse(raw));
 }
 
-async function scripts(root: string, files: Map<string, string>) {
-	if (!files.has("package.json")) return {};
-	try {
-		const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-		const keys = [
-			"preinstall",
-			"install",
-			"postinstall",
-			"prebuild",
-			"build",
-			"postbuild",
-			"pretest",
-			"test",
-			"posttest",
-		];
-		return Object.fromEntries(
-			keys
-				.filter((k) => typeof pkg.scripts?.[k] === "string")
-				.map((k) => [k, String(pkg.scripts[k]).slice(0, 500)]),
-		);
-	} catch {
-		return {};
-	}
-}
-
 /** Fingerprint the working tree exactly as a scan would, without copying or executing anything. */
 export async function treeFingerprint(root: string) {
 	return snapshot(root, null);
@@ -156,7 +131,7 @@ async function produce(
 			run.result,
 			run.files,
 			await gitState(root),
-			await scripts(root, run.files),
+			run.scripts,
 			policyFingerprint(policy),
 		),
 	};

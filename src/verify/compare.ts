@@ -130,19 +130,21 @@ export function compare(baseline: Evidence, current: Evidence): Comparison {
 			detail: `Test files modified since the baseline: ${list(tests.changed)}`,
 			review: false,
 		});
+	// npm runs the pre and post scripts as part of the same command.
 	for (const [key, signal] of [
 		["test", "test_command_changed"],
 		["build", "build_command_changed"],
-	] as const) {
-		const before = baseline.inputs.scripts[key],
-			after = current.inputs.scripts[key];
-		if (before !== after)
+	] as const)
+		for (const name of [`pre${key}`, key, `post${key}`]) {
+			const a = baseline.inputs,
+				b = current.inputs;
+			if (a.scriptHashes[name] === b.scriptHashes[name]) continue;
 			integrity.push({
 				signal,
-				detail: `The ${key} script changed from ${JSON.stringify(before ?? null)} to ${JSON.stringify(after ?? null)}`,
+				detail: `The ${name} script changed from ${JSON.stringify(a.scripts[name] ?? null)} to ${JSON.stringify(b.scripts[name] ?? null)}`,
 				review: true,
 			});
-	}
+		}
 	const config = diffKeys(
 		baseline.inputs.testConfig,
 		current.inputs.testConfig,

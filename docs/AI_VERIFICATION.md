@@ -35,7 +35,7 @@ Unknown never becomes PASS, and the numeric score never overrides a failed requi
 | A check is blocked now (Docker unavailable, offline dependencies, timeout before it ran) | Infrastructure failure, gate INCONCLUSIVE |
 | Execution mode, report format or scoring version differ | Not comparable, gate INCONCLUSIVE |
 | Network, image, Node.js major version or platform differ | Listed as a limitation of the comparison |
-| Test files removed, test or build script changed, test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
+| Test files removed, test or build script changed (including `pre` and `post` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
 | Test files modified, lockfiles changed | Reported for information |
 
 Test files are recognized by name (`test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`). This is a heuristic signal: a legitimate refactor can trigger it, which is why the default is "review", not "fail".
@@ -56,13 +56,13 @@ A policy is JSON data with no expression language. It is read only from a path y
 }
 ```
 
-A required check whose project declares no command at all (for example `build` in a Python project) is reported as not applicable, not as a failure.
+A project without a build command is reported as not applicable for `build`. A project without a test command, or one Forkability cannot execute (for example pnpm, Yarn or a workspace with several projects), is INCONCLUSIVE.
 
 ## Files
 
 `<path>/.forkability/` holds `baseline.json`, `latest.json` (evidence format `forkability.evidence/1`), `latest-summary.json` (the compact agent-readable result), and HTML, JSON, Markdown and SVG reports. The folder contains its own `.gitignore`, so git ignores it. Symlinks in its place are refused. `--store <dir>` keeps it elsewhere.
 
-Evidence contains statuses, commands, exit codes, durations, failure categories, file fingerprints, the build and test script strings from `package.json`, runtime and environment metadata, and for failed checks a redacted excerpt of at most 1,200 characters of output. It does not contain file contents, environment variables or the absolute path of your checkout.
+Evidence contains statuses, commands, exit codes, durations, failure categories, file fingerprints, the install, build and test script strings from `package.json` (redacted, with a hash of the full value), runtime and environment metadata, and for failed checks a redacted excerpt of at most 1,200 characters of output. It does not contain file contents, environment variables or the absolute path of your checkout.
 
 ## Agents
 
@@ -74,7 +74,7 @@ forkability init --agent claude --write  # create .mcp.json and .claude/settings
 ```
 
 - **MCP server** (`.mcp.json`): tools `forkability_inspect`, `forkability_capture_baseline`, `forkability_verify` and `forkability_get_report`. Claude Code asks you to approve project MCP servers the first time.
-- **Stop hook** (`.claude/settings.json`, optional): when a baseline exists, the hook verifies the current files as Claude tries to finish. If the gate fails it exits with code 2 and the reasons, which sends Claude back to work. When Claude is already continuing because of a stop hook (`stop_hook_active`), the hook lets it stop, so there is at most one correction round per stop and no loop. Without a baseline it does nothing. A fresh result for the same files is reused instead of running again. The hook uses Docker without network; add `--network` or `--unsafe-local` to its command if the baseline was captured that way. Remove the `Stop` entry to turn it off.
+- **Stop hook** (`.claude/settings.json`, optional): when a baseline exists, the hook verifies the current files as Claude tries to finish. If the gate fails it exits with code 2 and the reasons, which sends Claude back to work. When Claude is already continuing because of a stop hook (`stop_hook_active`), the hook lets it stop, so there is at most one correction round per stop and no loop. Without a baseline it does nothing. It runs the checks on every stop and never trusts a stored result. The hook uses Docker without network; add `--network` or `--unsafe-local` to its command if the baseline was captured that way. Remove the `Stop` entry to turn it off.
 
 Existing files are never overwritten: `init` prints what to merge instead. Both were tested in a real headless session; see [the demo](demo/ai-verify.md).
 

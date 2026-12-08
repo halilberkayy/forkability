@@ -48,6 +48,8 @@ export function evaluate(
 		unknown.push(
 			"Static inspection executes nothing, so no check is verified.",
 		);
+	else if (current.coverage.executed === 0)
+		unknown.push("No check was executed, so nothing is verified.");
 	const prev = (id: CheckId) =>
 		baseline?.checks.find((c) => c.id === id) ?? null;
 	for (const id of policy.require) {
@@ -73,7 +75,7 @@ export function evaluate(
 		// NOT VERIFIED
 		if (c.failure === "skipped_tests")
 			fail.push(`Required check ${id} reported skipped or absent tests.`);
-		else if (!c.command && !before?.command)
+		else if (id === "build" && !c.command && !before?.command)
 			notes.push(
 				`Required check ${id} does not apply: the project declares no command for it.`,
 			);

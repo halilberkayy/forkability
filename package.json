@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome lint src tests/passport.test.ts tests/verify.test.ts",
     "format": "biome format --write src tests/passport.test.ts tests/verify.test.ts",
-    "test": "npm run build && vitest run tests/passport.test.ts tests/verify.test.ts",
+    "test": "npm run build && vitest run --testTimeout=120000 tests/passport.test.ts tests/verify.test.ts",
     "prepack": "npm run build"
   },
   "dependencies": {

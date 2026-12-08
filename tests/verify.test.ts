@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	cp,
@@ -234,6 +235,95 @@ describe("repository-controlled state cannot change how verification runs", () =
 			expect(await readFile(join(outside, "victim"), "utf8")).toBe("keep\n");
 		},
 	);
+});
+
+describe("hostile or unsupported repositories never look verified", () => {
+	it("a project that cannot be executed is inconclusive, with and without a baseline", async () => {
+		const app = await copy("working");
+		await rm(join(app, "package-lock.json"));
+		await writeFile(join(app, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+		const first = await verify(app, local);
+		expect(first.evidence.coverage.executed).toBe(0);
+		expect(first.gate.gate).toBe("INCONCLUSIVE");
+		await captureBaseline(app, local);
+		expect((await verify(app, local)).gate.gate).toBe("INCONCLUSIVE");
+	});
+
+	it("a project without a test command is inconclusive, without a build command is not", async () => {
+		const noTest = await copy("working");
+		await edit(
+			join(noTest, "package.json"),
+			',\n    "test": "node --test sum.test.cjs"',
+			"",
+		);
+		expect((await verify(noTest, local)).gate.gate).toBe("INCONCLUSIVE");
+		const noBuild = await copy("working");
+		await edit(
+			join(noBuild, "package.json"),
+			'"build": "node --check sum.js",',
+			"",
+		);
+		expect((await verify(noBuild, local)).gate.gate).toBe("PASS");
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"reading git state never runs a filter configured by the repository",
+		async () => {
+			const app = await copy("working");
+			const marker = join(app, "..", "filter-ran");
+			const git = (...a: string[]) =>
+				spawnSync(
+					"git",
+					["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a],
+					{ cwd: app },
+				);
+			git("init", "-q");
+			await writeFile(join(app, ".gitattributes"), "*.js filter=x\n");
+			git("add", "-A");
+			git("commit", "-qm", "init");
+			git("config", "filter.x.clean", `touch '${marker}'; cat`);
+			// Same size, different content: git has to run the clean filter to compare.
+			await edit(join(app, "sum.js"), "a + b", "a - b");
+			const state = await gitState(app);
+			expect(existsSync(marker)).toBe(false);
+			expect(state.dirty).toBe(true);
+		},
+	);
+
+	it("the Stop hook ignores a stored result and verifies again", async () => {
+		const app = await copy("working");
+		await captureBaseline(app, local);
+		await edit(join(app, "sum.js"), "a + b", "a - b");
+		const v = await verify(app, local);
+		await writeFile(
+			join(app, ".forkability/latest-summary.json"),
+			JSON.stringify({ ...v.summary, gate: "PASS" }),
+		);
+		const r = spawnSync(
+			process.execPath,
+			[CLI, "hook", "stop", "--unsafe-local"],
+			{ cwd: app, input: JSON.stringify({ cwd: app }), encoding: "utf8" },
+		);
+		expect(r.status).toBe(2);
+	});
+
+	it("script changes are seen in a nested project, past 500 characters and in pretest", async () => {
+		const outer = await copy("working");
+		const app = join(outer, "..", "nested");
+		await cp(outer, join(app, "pkg"), { recursive: true });
+		const manifest = join(app, "pkg", "package.json");
+		const test = '"test": "node --test sum.test.cjs';
+		await edit(manifest, test, `${test} ${" ".repeat(600)}`);
+		await captureBaseline(app, local);
+		const signals = async () =>
+			(await verify(app, local)).comparison?.integrity.map((i) => i.signal);
+		expect(await signals()).toEqual([]);
+		await edit(manifest, `${" ".repeat(600)}"`, `${" ".repeat(600)}|| exit 0"`);
+		expect(await signals()).toContain("test_command_changed");
+		await captureBaseline(app, local);
+		await edit(manifest, '"test":', '"pretest": "node -e 0", "test":');
+		expect(await signals()).toContain("test_command_changed");
+	});
 });
 
 describe("comparison and gate rules", () => {

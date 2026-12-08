@@ -1,11 +1,31 @@
-import { mkdtemp, mkdir, rm, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { inspect, snapshot } from "./inspect.js";
-import { result, type Stage } from "../schemas/result.js";
+import { result, type Project, type Stage } from "../schemas/result.js";
 import { execute, type Policy } from "../runners/execution.js";
 import { run } from "../runners/process.js";
 import { publicMetadata } from "../security/redact.js";
+const LIFECYCLE = ["install", "build", "test"].flatMap((s) => [
+	`pre${s}`,
+	s,
+	`post${s}`,
+]);
+/** Script bodies of the project that gets executed, read from the snapshot before anything runs. */
+async function lifecycleScripts(
+	work: string,
+	projects: Project[],
+): Promise<Record<string, string>> {
+	if (projects.length !== 1 || projects[0].ecosystem !== "Node") return {};
+	const manifest = join(work, projects[0].path, "package.json");
+	const declared = JSON.parse(await readFile(manifest, "utf8")).scripts ?? {};
+	return Object.fromEntries(
+		LIFECYCLE.filter((k) => typeof declared[k] === "string").map((k) => [
+			k,
+			declared[k],
+		]),
+	);
+}
 export async function scan(input: string, policy: Policy) {
 	return (await scanDetailed(input, policy)).result;
 }
@@ -58,6 +78,7 @@ export async function scanDetailed(input: string, policy: Policy) {
 		}
 		const snapshotHash = await snapshot(root, work, files);
 		const projects = await inspect(work),
+			scripts = await lifecycleScripts(work, projects),
 			stages = await execute(work, projects, policy, home);
 		for (const s of stages)
 			if (s.excerpt) s.excerpt = s.excerpt.split(temp).join("<workspace>");
@@ -152,7 +173,7 @@ export async function scanDetailed(input: string, policy: Policy) {
 				status,
 			}),
 		);
-		return { result: parsed, files, root };
+		return { result: parsed, files, scripts };
 	} finally {
 		await rm(temp, { recursive: true, force: true });
 	}

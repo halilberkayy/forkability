@@ -1,8 +1,20 @@
 import { createHash } from "node:crypto";
+import {
+	copyFile,
+	mkdir,
+	mkdtemp,
+	rm,
+	stat,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { Result } from "../schemas/result.js";
 import { run } from "../runners/process.js";
 import { image } from "../runners/execution.js";
+import { redact } from "../security/redact.js";
 import { VERSION } from "../version.js";
 
 export const EVIDENCE_SCHEMA = "forkability.evidence/1";
@@ -41,6 +53,7 @@ export const evidence = z.object({
 		testConfig: hashes,
 		testFiles: hashes,
 		scripts: z.record(z.string(), z.string()),
+		scriptHashes: hashes,
 	}),
 	checks: z.array(
 		z.object({
@@ -83,38 +96,82 @@ function pick(files: Map<string, string>, pattern: RegExp) {
 	);
 }
 
-/** Read HEAD and dirty state without running repository hooks or fsmonitor commands. */
+/**
+ * Read HEAD and dirty state. Repository config can name programs that git runs
+ * while comparing files (clean filters, fsmonitor), so status runs against a
+ * temporary git directory with its own config and a copy of the index.
+ */
 export async function gitState(root: string) {
+	const unknown = { revision: null, dirty: null };
 	const env = {
 		GIT_CONFIG_NOSYSTEM: "1",
 		GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
 		GIT_TERMINAL_PROMPT: "0",
 		GIT_OPTIONAL_LOCKS: "0",
 	};
-	const safe = [
-		"-c",
-		"core.fsmonitor=false",
-		"-c",
-		"core.hooksPath=/dev/null",
-		"-c",
-		`safe.directory=${root}`,
-		"-C",
-		root,
-	];
-	const head = await run("git", [...safe, "rev-parse", "HEAD"], root, 10, env);
-	const revision =
-		head.ok && /^[a-f0-9]{40,64}$/.test(head.text.trim())
-			? head.text.trim()
-			: null;
-	if (!revision) return { revision: null, dirty: null };
-	const st = await run(
-		"git",
-		[...safe, "status", "--porcelain=v1", "--untracked-files=normal"],
-		root,
-		20,
-		env,
-	);
-	return { revision, dirty: st.ok ? st.text.trim().length > 0 : null };
+	// rev-parse only resolves names and paths; it does not read file contents.
+	const parse = async (...args: string[]) => {
+		const r = await run(
+			"git",
+			["-c", "safe.bareRepository=explicit", "rev-parse", ...args],
+			root,
+			10,
+			env,
+		);
+		return r.ok ? r.text.replace(/\r?\n$/, "") : null;
+	};
+	const revision = await parse("--verify", "HEAD");
+	if (!revision || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))
+		return unknown;
+	const top = await parse("--show-toplevel"),
+		objects = await parse("--git-path", "objects"),
+		index = await parse("--git-path", "index"),
+		exclude = await parse("--git-path", "info/exclude");
+	if (!top || !objects || !index) return { revision, dirty: null };
+	const dir = await mkdtemp(join(tmpdir(), "forkability-git-"));
+	try {
+		const sha256Repo = revision.length === 64;
+		await mkdir(join(dir, "refs"));
+		await mkdir(join(dir, "info"));
+		await writeFile(join(dir, "HEAD"), `${revision}\n`);
+		await writeFile(
+			join(dir, "config"),
+			`[core]\n\trepositoryformatversion = ${sha256Repo ? 1 : 0}\n\tbare = false\n${sha256Repo ? "[extensions]\n\tobjectFormat = sha256\n" : ""}`,
+		);
+		const source = resolve(root, index);
+		await copyFile(source, join(dir, "index"));
+		// Git compares file times with the index time, so the copy keeps it.
+		const times = await stat(source);
+		await utimes(join(dir, "index"), times.atime, times.mtime);
+		if (exclude)
+			await copyFile(resolve(root, exclude), join(dir, "info/exclude")).catch(
+				() => {},
+			);
+		const st = await run(
+			"git",
+			[
+				"status",
+				"--porcelain=v1",
+				"--untracked-files=normal",
+				"--ignore-submodules=all",
+				"--",
+				".",
+			],
+			root,
+			20,
+			{
+				...env,
+				GIT_DIR: dir,
+				GIT_WORK_TREE: top,
+				GIT_OBJECT_DIRECTORY: resolve(root, objects),
+			},
+		);
+		return { revision, dirty: st.ok ? st.text.trim().length > 0 : null };
+	} catch {
+		return { revision, dirty: null };
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 }
 
 export function buildEvidence(
@@ -131,7 +188,13 @@ export function buildEvidence(
 		manifests: pick(files, MANIFEST),
 		testConfig: pick(files, TEST_CONFIG),
 		testFiles: pick(files, TEST_FILE),
-		scripts,
+		// Shown shortened and redacted; compared by the hash of the full value.
+		scripts: Object.fromEntries(
+			Object.entries(scripts).map(([k, v]) => [k, redact(v).slice(0, 500)]),
+		),
+		scriptHashes: Object.fromEntries(
+			Object.entries(scripts).map(([k, v]) => [k, sha256(v)]),
+		),
 	};
 	return evidence.parse({
 		schema: EVIDENCE_SCHEMA,
