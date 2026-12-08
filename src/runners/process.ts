@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-const searchPath = () =>
+export const searchPath = () =>
 	(process.env.PATH ?? "").split(delimiter).filter(isAbsolute);
 /**
  * Windows looks for a bare program name in the working directory first, which

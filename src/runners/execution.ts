@@ -1,14 +1,25 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import type { Project, Stage, Result } from "../schemas/result.js";
-import { run } from "./process.js";
+import { run, searchPath } from "./process.js";
 import { redact } from "../security/redact.js";
 export type Policy = Pick<
 	Result,
 	"mode" | "network" | "timeout" | "memoryMiB" | "cpus"
 >;
 export const image = "node:22-bookworm-slim";
+const pythonImage = "python:3.12-slim";
+/** pnpm is not in the image. It lives here, where the project cannot change it. */
+const pnpmHome = "/pnpm";
+/** On the same filesystem as the project, so packages are linked, not copied. It stays: they can run from it. */
+const pnpmStore = "/work/node_modules/.pnpm-store";
+const storeSettings = (dir: string) => ({
+	npm_config_store_dir: dir, // pnpm 9 and 10
+	pnpm_config_store_dir: dir, // pnpm 11 and 12
+});
 /** Container limits when the caller names none. The workspace lives in this memory. */
 export const limits = {
 	memoryMiB: 4096,
@@ -21,9 +32,11 @@ function notExecuted(projects: Project[], mode: Policy["mode"]) {
 		return `Found ${projects.length} projects. Name the folder of one of them`;
 	const { ecosystem, manager } = projects[0];
 	if (ecosystem === "Node" && manager === "undetermined")
-		return "No lockfile found. Execution needs package-lock.json";
+		return "No lockfile found. Execution needs package-lock.json or pnpm-lock.yaml";
 	if (manager === "ambiguous") return "More than one package manager found";
-	return `Execution supports npm and pip, not this ${ecosystem} project (${manager})`;
+	if (manager === "pnpm")
+		return "Execution supports pnpm 9 to 12, and this project needs another version";
+	return `Execution supports npm, pnpm and pip, not this ${ecosystem} project (${manager})`;
 }
 export async function execute(
 	root: string,
@@ -39,7 +52,10 @@ export async function execute(
 	if (
 		policy.mode === "static" ||
 		projects.length !== 1 ||
-		!["npm", "pip"].includes(projects[0].manager)
+		!(
+			["npm", "pip"].includes(projects[0].manager) ||
+			(projects[0].manager === "pnpm" && projects[0].managerVersion)
+		)
 	)
 		return stages;
 	const p = projects[0],
@@ -50,24 +66,44 @@ export async function execute(
 			HOME: process.env.HOME,
 			USERPROFILE: process.env.USERPROFILE,
 		});
-	const python = p.manager === "pip";
+	const python = p.manager === "pip",
+		pnpm = p.manager === "pnpm",
+		bin = python ? "python" : p.manager,
+		tools = policy.mode === "docker" ? pnpmHome : join(home, "pnpm");
 	const interpreter = process.platform === "win32" ? "python" : "python3";
 	const venv = join(home, "venv");
 	const localPython = join(
 		venv,
 		process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
 	);
-	const environment = {
+	const environment: NodeJS.ProcessEnv = {
 		HOME: home,
 		USERPROFILE: home,
 		npm_config_cache: join(home, "cache"),
 		npm_config_offline: String(!policy.network),
 		PIP_CONFIG_FILE: process.platform === "win32" ? "NUL" : "/dev/null",
 	};
+	if (pnpm)
+		Object.assign(environment, storeSettings(join(home, "pnpm-store")), {
+			// Scripts often call pnpm themselves.
+			PATH: [join(tools, "node_modules", ".bin"), ...searchPath()].join(
+				delimiter,
+			),
+		});
 	let cleanup = false;
 	const blocked = (detail: string) =>
 		stages.map((s) => ({ ...s, status: "BLOCKED" as const, evidence: detail }));
 	try {
+		// pnpm itself has to be downloaded, whatever the project depends on.
+		if (pnpm && !policy.network)
+			return stages.map((s, i) => ({
+				...s,
+				status: "BLOCKED" as const,
+				failure: i ? undefined : ("offline_dependencies" as const),
+				evidence: i
+					? "Installation needs network access"
+					: "pnpm is downloaded for the installation. Rerun with --network to allow it.",
+			}));
 		if (policy.mode === "docker") {
 			if (!(await docker(["info", "--format", "{{.ServerVersion}}"])).ok)
 				return blocked("Docker daemon unavailable");
@@ -105,15 +141,27 @@ export async function execute(
 				"HOME=/tmp",
 				"-e",
 				"PYTHONPATH=/work/.packages",
+				...(pnpm
+					? [
+							"--tmpfs",
+							`${pnpmHome}:rw,exec,size=256m,mode=755`,
+							"-e",
+							`PATH=${pnpmHome}/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+							...Object.entries(storeSettings(pnpmStore)).flatMap((e) => [
+								"-e",
+								e.join("="),
+							]),
+						]
+					: []),
 				"-w",
 				"/work",
-				python ? "python:3.12-slim" : image,
+				python ? pythonImage : image,
 				"sleep",
 				String(policy.timeout * 5 + 30),
 			]);
 			if (!start.ok)
 				return blocked(
-					`Container could not start. Pull the image first (docker pull ${python ? "python:3.12-slim" : image}) and check the resource limits.`,
+					`Container could not start. Pull the image first (docker pull ${python ? pythonImage : image}) and check the resource limits.`,
 				);
 			if (
 				!(await docker(["exec", container, "cp", "-R", "/source/.", "/work/"]))
@@ -135,6 +183,74 @@ export async function execute(
 			).ok
 		)
 			return blocked("Python virtual environment unavailable");
+		let pnpmEntry = "",
+			pnpmUsed = "";
+		if (pnpm) {
+			const install = [
+				"install",
+				"--prefix",
+				tools,
+				"--no-save",
+				"--no-audit",
+				"--no-fund",
+				"--cache",
+				`${tools}/.npm`,
+				`pnpm@${p.managerVersion}`,
+			];
+			// Root inside the container, without capabilities, so that the project's own
+			// user cannot replace pnpm later.
+			const asRoot = (...args: string[]) =>
+				docker([
+					"exec",
+					"--user",
+					"0",
+					"-w",
+					pnpmHome,
+					"-e",
+					`HOME=${pnpmHome}`,
+					container,
+					...args,
+				]);
+			if (policy.mode === "local") await mkdir(tools);
+			const r =
+				policy.mode === "docker"
+					? await asRoot("npm", ...install)
+					: await run(
+							process.execPath,
+							[npmCli(), ...install],
+							tools,
+							policy.timeout,
+							environment,
+						);
+			if (!r.ok) {
+				if (!/\b(?:ETARGET|E404)\b/.test(r.text))
+					return blocked(`pnpm ${p.managerVersion} could not be downloaded`);
+				// The project asks for a release that does not exist: its own mistake.
+				return stages.map((s, i) => ({
+					...s,
+					status: i ? ("BLOCKED" as const) : ("FAILED" as const),
+					failure: i ? undefined : ("install_failure" as const),
+					evidence: i
+						? "Installation failed"
+						: `pnpm ${p.managerVersion} does not exist`,
+				}));
+			}
+			if (policy.mode === "docker") {
+				await asRoot("rm", "-rf", `${pnpmHome}/.npm`);
+				pnpmUsed = (await asRoot("pnpm", "--version")).text.trim();
+			} else {
+				// Run by Node.js directly: Windows cannot start the .cmd shim without a shell.
+				const pkg = join(tools, "node_modules", "pnpm");
+				pnpmEntry =
+					["pnpm.mjs", "pnpm.cjs"]
+						.map((f) => join(pkg, "bin", f))
+						.find((f) => existsSync(f)) ?? "";
+				if (!pnpmEntry) return blocked("pnpm could not be started");
+				pnpmUsed = JSON.parse(
+					await readFile(join(pkg, "package.json"), "utf8"),
+				).version;
+			}
+		}
 		const plan: (string[] | null)[] = python
 			? [
 					[
@@ -153,12 +269,14 @@ export async function execute(
 					p.testTools.includes("pytest") ? ["-m", "pytest"] : null,
 				]
 			: [
-					[
-						"ci",
-						"--no-audit",
-						"--no-fund",
-						...(policy.network ? [] : ["--offline"]),
-					],
+					pnpm
+						? ["install", "--frozen-lockfile"]
+						: [
+								"ci",
+								"--no-audit",
+								"--no-fund",
+								...(policy.network ? [] : ["--offline"]),
+							],
 					...["build", "test"].map((script) =>
 						p.scripts.includes(script) ? ["run", script] : null,
 					),
@@ -170,7 +288,6 @@ export async function execute(
 					: "Script not found";
 				continue;
 			}
-			const bin = python ? "python" : "npm";
 			stages[i].command = [bin, ...args].join(" ");
 			const started = Date.now();
 			const r =
@@ -178,7 +295,7 @@ export async function execute(
 					? await docker(["exec", container, bin, ...args])
 					: await run(
 							python ? localPython : process.execPath,
-							python ? args : [npmCli(), ...args],
+							python ? args : [pnpm ? pnpmEntry : npmCli(), ...args],
 							cwd,
 							policy.timeout,
 							environment,
@@ -188,6 +305,7 @@ export async function execute(
 			stages[i].durationMs = Date.now() - started;
 			const exit = r.detail.match(/^Exit (-?\d+)$/);
 			if (exit) stages[i].exitCode = Number(exit[1]);
+			if (pnpm && i === 0) stages[i].evidence += ` | pnpm ${pnpmUsed}`;
 			if (!r.ok) {
 				stages[i].failure =
 					r.detail === "Time limit exceeded"
@@ -227,6 +345,8 @@ export async function execute(
 					].includes(code[1])
 				)
 					stages[i].evidence += ` | npm ${code[1]}`;
+				const reason = pnpm && r.text.match(/\bERR_PNPM_[A-Z_]{1,60}\b/);
+				if (reason) stages[i].evidence += ` | ${reason[0]}`;
 			}
 			// The container seems to have run out of room. The project controls this
 			// signal, so the gate only excuses it when the baseline did not pass.
@@ -295,8 +415,6 @@ export async function execute(
 		if (cleanup) await docker(["rm", "-f", container]);
 	}
 }
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, delimiter } from "node:path";
 function npmCli() {
 	const paths = [
 		join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"),

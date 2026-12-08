@@ -90,7 +90,7 @@ VERIFIED | FORKABILITY SCORE: 100/100
 
 | Evidence | Execution |
 | --- | --- |
-| Node package manifest, npm/pnpm/Yarn/Bun locks, scripts, declared frameworks | One unambiguous npm project with a package lock. Runs npm ci, then declared build and test scripts. |
+| Node package manifest, npm/pnpm/Yarn/Bun locks, scripts, declared frameworks | One unambiguous npm project with `package-lock.json`, or pnpm project (pnpm 9 to 12) with `pnpm-lock.yaml`. Runs `npm ci` or `pnpm install --frozen-lockfile`, then declared build and test scripts. pnpm needs `--network`, because pnpm itself is downloaded. |
 | Python manifests, requirements, Poetry, uv and Pipenv markers | An unambiguous requirements.txt project uses pip. A pytest configuration selects tests. No implicit Python build. |
 | Rust, Go, Maven/Gradle, Flutter/Dart, Composer and Ruby manifests and locks | Static inspection. |
 | Multiple project directories or ecosystems | Separate evidence records. Name one project folder to execute it. Sample projects in `fixtures`, `__fixtures__` or `testdata` folders inside a project are not counted. |

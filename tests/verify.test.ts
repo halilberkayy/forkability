@@ -242,7 +242,7 @@ describe("hostile or unsupported repositories never look verified", () => {
 	it("a project that cannot be executed is inconclusive, with and without a baseline", async () => {
 		const app = await copy("working");
 		await rm(join(app, "package-lock.json"));
-		await writeFile(join(app, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+		await writeFile(join(app, "yarn.lock"), "# yarn lockfile v1\n");
 		const first = await verify(app, local);
 		expect(first.evidence.coverage.executed).toBe(0);
 		expect(first.gate.gate).toBe("INCONCLUSIVE");
@@ -699,5 +699,54 @@ describe("agent configuration", () => {
 			JSON.parse(await readFile(join(app, ".cursor/mcp.json"), "utf8"))
 				.mcpServers.forkability.type,
 		).toBe("stdio");
+	});
+});
+
+describe("pnpm projects", () => {
+	const online = { mode: "local" as const, network: true };
+
+	it("a change is verified, and pnpm settings cannot hide a failing test", async () => {
+		const app = await copy("pnpm");
+		const base = await captureBaseline(app, online);
+		expect(base.evidence.checks.map((c) => c.status)).toEqual([
+			"PASSED",
+			"PASSED",
+			"PASSED",
+		]);
+		expect(base.evidence.checks[0].evidence).toBe("Exit 0 | pnpm 10.34.9");
+		await edit(join(app, "newer.js"), "semver.gt(a, b)", "a > b");
+		const broken = await verify(app, online);
+		expect(broken.gate.gate).toBe("FAIL");
+		expect(broken.comparison?.changes[2].kind).toBe("regression");
+		// With this setting pnpm 10 exits with 0 although the test failed.
+		await writeFile(join(app, "pnpm-workspace.yaml"), "bail: false\n");
+		const hidden = await verify(app, online);
+		expect(hidden.gate.gate).not.toBe("PASS");
+		expect(hidden.comparison?.integrity.map((i) => i.signal)).toContain(
+			"test_config_changed",
+		);
+	});
+
+	it("a lockfile that does not match, or a pnpm that does not exist, fails", async () => {
+		const app = await copy("pnpm");
+		await edit(join(app, "package.json"), '"semver": "7.7.2"', '"semver": "7"');
+		const stale = await verify(app, online);
+		expect(stale.gate.gate).toBe("FAIL");
+		expect(stale.evidence.checks[0].evidence).toContain(
+			"ERR_PNPM_OUTDATED_LOCKFILE",
+		);
+		await edit(join(app, "package.json"), "pnpm@10.34.9", "pnpm@10.9999.0");
+		const missing = await verify(app, online);
+		expect(missing.gate.gate).toBe("FAIL");
+		expect(missing.evidence.checks[0].evidence).toBe(
+			"pnpm 10.9999.0 does not exist",
+		);
+	});
+
+	it("without network it is blocked with a hint", async () => {
+		const r = await verify(await copy("pnpm"), local);
+		expect(r.gate.gate).toBe("INCONCLUSIVE");
+		expect(r.evidence.checks[0].failure).toBe("offline_dependencies");
+		expect(r.evidence.checks[0].evidence).toContain("--network");
 	});
 });

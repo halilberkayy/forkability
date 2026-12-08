@@ -84,8 +84,10 @@ export const sha256 = (value: string) =>
 const LOCKFILE =
 	/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock|requirements[^/]*\.txt)$/;
 const MANIFEST = /(^|\/)(package\.json|pyproject\.toml|setup\.cfg|Pipfile)$/;
+// pnpm-workspace.yaml is here because its scriptShell and bail settings can turn
+// a failing script into a successful one.
 const TEST_CONFIG =
-	/(^|\/)((vitest|jest|playwright|mocha|ava)\.config\.[cm]?[jt]s|\.mocharc\.[a-z]+|pytest\.ini|tox\.ini|conftest\.py|\.forkability-policy\.json)$/;
+	/(^|\/)((vitest|jest|playwright|mocha|ava)\.config\.[cm]?[jt]s|\.mocharc\.[a-z]+|pytest\.ini|tox\.ini|conftest\.py|pnpm-workspace\.yaml|\.forkability-policy\.json)$/;
 /** Heuristic test-file detection. Reported as a signal, never as proof. */
 export const TEST_FILE =
 	/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;

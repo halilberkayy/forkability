@@ -1,0 +1,12 @@
+{
+  "name": "pnpm-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "build": "pnpm run check",
+    "check": "semver 1.2.3",
+    "test": "node --test"
+  },
+  "dependencies": { "semver": "7.7.2" }
+}

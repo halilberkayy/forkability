@@ -158,7 +158,7 @@ export function compare(baseline: Evidence, current: Evidence): Comparison {
 	if (config.removed.length + config.changed.length + config.added.length)
 		integrity.push({
 			signal: "test_config_changed",
-			detail: `Test configuration changed: ${list([...config.removed, ...config.changed, ...config.added])}`,
+			detail: `Test or pnpm configuration changed: ${list([...config.removed, ...config.changed, ...config.added])}`,
 			review: true,
 		});
 	const locks = diffKeys(baseline.inputs.lockfiles, current.inputs.lockfiles);

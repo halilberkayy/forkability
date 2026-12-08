@@ -15,6 +15,7 @@ This file follows Keep a Changelog. Versions follow Semantic Versioning.
 - `init --agent claude|codex|cursor` with a Claude Code Stop hook (`forkability hook stop`) that cannot loop, and `doctor`.
 - A project that cannot be executed, or has no test command, is INCONCLUSIVE.
 - The Stop hook tells the user when a result is INCONCLUSIVE.
+- Execution of pnpm projects (pnpm 9 to 12) with a locked install, using the pnpm version the project declares. A changed `pnpm-workspace.yaml` is a review signal, because its settings can hide a failing script.
 - Stage duration, exit code, failure category and a redacted output excerpt for failed stages.
 
 ### Changed

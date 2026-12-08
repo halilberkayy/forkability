@@ -1,4 +1,11 @@
-import { readdir, readFile, lstat, mkdir, copyFile } from "node:fs/promises";
+import {
+	readdir,
+	readFile,
+	lstat,
+	mkdir,
+	copyFile,
+	open,
+} from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, relative } from "node:path";
 import type { Project } from "../schemas/result.js";
@@ -114,6 +121,56 @@ async function read(path: string) {
 		throw Error("Inspection file exceeds 1 MiB");
 	return readFile(path, "utf8");
 }
+/** Used when a project does not say which pnpm it needs. Reads lockfile version 9. */
+const defaultPnpm = "10.34.9";
+/**
+ * The pnpm to install: an exact version, or a caret or tilde range. Undefined when
+ * the project needs one that is not supported. The value reaches an npm command
+ * line, so only these forms are accepted.
+ */
+async function pnpmVersion(
+	dir: string,
+	pkg: { packageManager?: unknown; devEngines?: { packageManager?: unknown } },
+) {
+	const supported = (v: string) =>
+		/^[~^]?(?:9|1[0-2])\.\d{1,4}\.\d{1,4}$/.test(v) ? v : undefined;
+	if (
+		typeof pkg.packageManager === "string" &&
+		pkg.packageManager.startsWith("pnpm@")
+	)
+		return supported(pkg.packageManager.slice(5).split("+")[0]);
+	// A lockfile can be large; both values are in its first lines.
+	const file = await open(join(dir, "pnpm-lock.yaml"));
+	let head: string;
+	try {
+		const { buffer, bytesRead } = await file.read(
+			Buffer.alloc(4096),
+			0,
+			4096,
+			0,
+		);
+		head = buffer.toString("utf8", 0, bytesRead).replaceAll("\r\n", "\n");
+	} finally {
+		await file.close();
+	}
+	const declared = [pkg.devEngines?.packageManager]
+		.flat()
+		.find((m) => (m as { name?: unknown } | undefined)?.name === "pnpm") as
+		| { version?: unknown }
+		| undefined;
+	if (typeof declared?.version === "string") {
+		// pnpm records the version it chose for a range in the lockfile.
+		const locked = head.match(
+			/^ {6}pnpm:\n {8}specifier: (.+)\n {8}version: ([\d.]+)$/m,
+		);
+		return supported(
+			locked?.[1].replace(/^'(.*)'$/, "$1") === declared.version
+				? locked[2]
+				: declared.version,
+		);
+	}
+	return /^lockfileVersion: '?9\.\d/m.test(head) ? defaultPnpm : undefined;
+}
 export async function inspect(root: string) {
 	const projects: Project[] = [];
 	async function visit(dir: string, inProject: boolean) {
@@ -166,6 +223,8 @@ export async function inspect(root: string) {
 						: managers.length
 							? "ambiguous"
 							: "undetermined";
+				if (p.manager === "pnpm")
+					p.managerVersion = await pnpmVersion(dir, pkg);
 				p.scripts = Object.keys(pkg.scripts ?? {}).filter(
 					(k) => /^[\w:-]{1,64}$/.test(k) && typeof pkg.scripts[k] === "string",
 				);

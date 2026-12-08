@@ -1,6 +1,13 @@
 import { redact } from "../src/security/redact.js";
 import { describe, it, expect } from "vitest";
-import { mkdtemp, rm, readFile, symlink, writeFile } from "node:fs/promises";
+import {
+	cp,
+	mkdtemp,
+	rm,
+	readFile,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -147,6 +154,94 @@ describe("passport", () => {
 			expect(full.stages[0].failure).toBe("resource_limit");
 		},
 		90000,
+	);
+	const range = (specifier: string) => `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: ${specifier}
+        version: 11.29.0
+`;
+	const engine = (version: string) => ({
+		devEngines: { packageManager: { name: "pnpm", version } },
+	});
+	it.each([
+		["exact", { packageManager: "pnpm@9.15.9+sha512.abc" }, "", "9.15.9"],
+		["undeclared", {}, "lockfileVersion: '9.0'\r\n", "10.34.9"],
+		["undeclared, old lockfile", {}, "lockfileVersion: '6.0'\n", undefined],
+		["too old", { packageManager: "pnpm@8.15.9" }, "", undefined],
+		["not a version", { packageManager: "pnpm@file:../x" }, "", undefined],
+		["range", engine("^12.1.0"), "lockfileVersion: '9.0'\n", "^12.1.0"],
+		["locked range", engine(">=11"), range("'>=11'"), "11.29.0"],
+		["outdated locked range", engine("^12.0.0"), range("^11.0.0"), "^12.0.0"],
+		["open range", engine(">=11"), "lockfileVersion: '9.0'\n", undefined],
+	])("selects pnpm: %s", async (_, pkg, lock, expected) => {
+		const dir = await mkdtemp(join(tmpdir(), "fk-pnpm-"));
+		try {
+			await writeFile(join(dir, "package.json"), JSON.stringify(pkg));
+			await writeFile(join(dir, "pnpm-lock.yaml"), lock);
+			const r = await scan(dir, policy);
+			expect(r.projects[0].managerVersion).toBe(expected);
+			if (!expected)
+				expect(
+					(await scan(dir, { ...policy, mode: "local" })).stages[0].evidence,
+				).toContain("pnpm 9 to 12");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+	it.skipIf(!daemon).each(["9.15.9", "10.34.9", "11.29.0", "12.26.0"])(
+		"runs pnpm %s in Docker and keeps it out of the project's reach",
+		async (version) => {
+			const dir = await mkdtemp(join(tmpdir(), "fk-pnpm-"));
+			const docker = {
+				...policy,
+				mode: "docker" as const,
+				network: true,
+				timeout: 120,
+				memoryMiB: 2048,
+			};
+			try {
+				// pnpm 12 also wants its own version in the lockfile.
+				const name = version.startsWith("12.") ? "pnpm-12" : "pnpm";
+				await cp(fixture(name), dir, { recursive: true });
+				const manifest = join(dir, "package.json");
+				const text = (await readFile(manifest, "utf8")).replace(
+					"pnpm@10.34.9",
+					`pnpm@${version}`,
+				);
+				await writeFile(manifest, text);
+				const ok = await scan(dir, docker);
+				expect(ok.stages.map((s) => s.status)).toEqual([
+					"PASSED",
+					"PASSED",
+					"PASSED",
+				]);
+				expect(ok.stages[0].evidence).toBe(`Exit 0 | pnpm ${version}`);
+				await writeFile(
+					manifest,
+					text
+						.replace("semver 1.2.3", "touch /pnpm/node_modules/pnpm/x")
+						.replace("node --test", "node -e 'fetch(`https://1.1.1.1`)'"),
+				);
+				const hostile = await scan(dir, docker);
+				expect(hostile.stages.map((s) => s.status)).toEqual([
+					"PASSED",
+					"FAILED",
+					"FAILED",
+				]);
+				expect(hostile.stages[1].excerpt).toContain("Permission denied");
+				expect(hostile.stages[2].excerpt).toContain("fetch failed");
+			} finally {
+				await rm(dir, { recursive: true, force: true });
+			}
+		},
+		300000,
 	);
 	it.skipIf(daemon)("reports an unavailable daemon", async () => {
 		expect(

@@ -12,7 +12,7 @@ forkability baseline . --network     # before the agent starts: run install, bui
 forkability verify . --network       # run the same checks again, compare, evaluate the gate
 ```
 
-`--network` lets the install step download packages. Leave it out for projects without dependencies.
+`--network` lets the install step download packages. Leave it out for npm and Python projects without dependencies. pnpm projects always need it, because pnpm itself is downloaded.
 
 `baseline` and `verify` run in a disposable Docker container with no network by default (`--docker`). Pass `--network` to allow network for the install step only; the container is disconnected before build and tests. `--unsafe-local` runs on your machine with your permissions and is for code you trust. Pass the same flags to `verify` as to `baseline`. Execution settings are never read from the stored baseline, because a repository could ship one that asks for host execution; a different mode makes the result INCONCLUSIVE instead.
 
@@ -40,7 +40,7 @@ Unknown never becomes PASS, and the numeric score never overrides a failed requi
 | A check passed in the baseline and now cannot finish or start because the project hit a time, memory or workspace limit | Regression, gate FAIL |
 | Execution mode, report format or scoring version differ | Not comparable, gate INCONCLUSIVE |
 | Network, image, Node.js major version or platform differ | Listed as a limitation of the comparison |
-| Test files removed, install, build or test script changed (including `pre`, `post`, `prepare` and `dependencies` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
+| Test files removed, install, build or test script changed (including `pre`, `post`, `prepare` and `dependencies` scripts), test configuration or `pnpm-workspace.yaml` changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
 | Test files modified, lockfiles changed | Reported for information |
 
 Test files are recognized by name (`test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`). This is a heuristic signal: a legitimate refactor can trigger it, which is why the default is "review", not "fail".
@@ -63,7 +63,7 @@ A policy is JSON data with no expression language. It is read only from a path y
 
 Tests that were already skipped in the baseline make the gate INCONCLUSIVE; newly skipped tests fail it.
 
-A project without a build command is reported as not applicable for `build`. A project without a test command, or one Forkability cannot execute (for example pnpm, Yarn or a workspace with several projects), is INCONCLUSIVE.
+A project without a build command is reported as not applicable for `build`. A project without a test command, or one Forkability cannot execute (for example Yarn, Bun or a workspace with several projects), is INCONCLUSIVE.
 
 ## Files
 
@@ -101,9 +101,10 @@ Existing files are never overwritten: `init` prints what to merge instead. Both 
 
 - **Not tamper-proof.** An agent with write access to your filesystem can edit `.forkability/` files, the policy file, or Forkability itself. Local reports are evidence for you, not an attestation for third parties. The fingerprints show what was verified; they do not prove that the commands ran. Review signals cover script text and test files, not every helper a script calls. For enforcement, run verification in CI with a policy the change under review cannot modify.
 - **Scope.** Passing checks show that the declared install, build and test commands succeeded under the recorded conditions. They do not show that the code is correct, secure, complete or production ready, or that it does what was asked.
-- **Ecosystems.** Execution supports one npm project with a lockfile or one Python project with `requirements.txt`. Other projects get static inspection only, and the gate cannot pass on static evidence. The Docker image is Node.js 22 or Python 3.12 without extra system packages, so tests that need git, a browser or a database fail there, in the baseline too.
+- **Ecosystems.** Execution supports one npm or pnpm project with a lockfile, or one Python project with `requirements.txt`. Other projects get static inspection only, and the gate cannot pass on static evidence. The Docker image is Node.js 22 or Python 3.12 without extra system packages, so tests that need git, a browser or a database fail there, in the baseline too. So does a build that downloads something, such as Google Fonts through `next/font/google`, because the network is off after the install step.
+- **pnpm.** Versions 9 to 12 are supported. Forkability installs the version named in `packageManager` or `devEngines.packageManager`, and 10.34.9 when the project names none and has a version 9 lockfile. The install check shows the version used. In Docker the project cannot change the installed pnpm. Workspaces with several packages are not executed.
 - **Size.** A container has 4 GiB of memory, and the workspace, including `node_modules`, can use half of it. A container that runs full is reported as blocked. If that check passed in the baseline, it counts as a regression and fails the gate.
-- **Hidden files.** Files whose name starts with a dot are not copied or fingerprinted, except recognized metadata such as `.nvmrc` and `.env.example`. A build that needs one fails here, and a change to one is not seen.
+- **Hidden files.** Files whose name starts with a dot are not copied or fingerprinted, except recognized metadata such as `.nvmrc` and `.env.example`. A build that needs one fails here, and a change to one is not seen. This includes `.npmrc` and `.pnpmfile.cjs`; pnpm settings in `pnpm-workspace.yaml` are used.
 - **Startup checks.** Starting the application and probing it are not implemented in this version.
 - **Docker.** Containers share the host kernel; Docker is not an absolute security boundary. Use a disposable VM or CI runner for code you do not trust.
 

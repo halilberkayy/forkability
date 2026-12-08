@@ -30,6 +30,7 @@ export const project = z.object({
 	manifest: z.string(),
 	files: z.array(z.string()),
 	manager: z.string(),
+	managerVersion: z.string().optional(),
 	scripts: z.array(z.string()),
 	runtime: z.array(z.string()),
 	frameworks: z.array(z.string()),
