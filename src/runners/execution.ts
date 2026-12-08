@@ -236,9 +236,9 @@ export async function execute(
 				(r.detail === "Exit 137" ||
 					(i === 0 && /\bENOSPC\b|No space left on device/i.test(r.text)));
 			if (full) {
-				stages[i].failure = "resource_limit";
 				for (const s of stages.slice(i)) {
 					s.status = "BLOCKED";
+					s.failure = "resource_limit";
 					s.evidence = `Killed or out of space, most likely at the ${policy.memoryMiB} MiB container limit`;
 				}
 				break;
@@ -246,6 +246,7 @@ export async function execute(
 			if (r.detail === "Time limit exceeded") {
 				for (const s of stages.slice(i + 1)) {
 					s.status = "BLOCKED";
+					s.failure = "resource_limit";
 					s.evidence = "Earlier command timed out";
 				}
 				break;

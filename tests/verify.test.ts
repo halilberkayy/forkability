@@ -416,6 +416,37 @@ describe("comparison and gate rules", () => {
 			"INCONCLUSIVE",
 		);
 	});
+	const docker =
+		spawnSync("docker", ["image", "inspect", "node:22-bookworm-slim"], {
+			stdio: "ignore",
+			timeout: 5000,
+		}).status === 0;
+	it.each([
+		["times out", "setInterval(() => {}, 1000)", local],
+		...(docker
+			? [["exits 137", "process.exit(137)", { mode: "docker" }] as const]
+			: []),
+	] as const)(
+		"a failing build that now %s cannot hide the tests",
+		async (_name, code, options) => {
+			const app = await copy("working");
+			const manifest = join(app, "package.json");
+			const pkg = JSON.parse(await readFile(manifest, "utf8"));
+			pkg.scripts.build = "node build.js";
+			await writeFile(manifest, JSON.stringify(pkg));
+			await writeFile(join(app, "build.js"), "process.exit(1)");
+			const b = await captureBaseline(app, options);
+			expect(b.evidence.checks.map((c) => c.status)).toEqual([
+				"PASSED",
+				"FAILED",
+				"PASSED",
+			]);
+			await writeFile(join(app, "build.js"), code);
+			const v = await verify(app, { ...options, timeout: 15 });
+			expect(v.evidence.checks[2].status).toBe("BLOCKED");
+			expect(v.summary.gate).toBe("FAIL");
+		},
+	);
 	it("tests already skipped in the baseline are not blamed on the change", async () => {
 		const a = await sample();
 		const skipped = evidence.parse({

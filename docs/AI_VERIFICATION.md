@@ -36,7 +36,8 @@ Unknown never becomes PASS, and the numeric score never overrides a failed requi
 | A check passed in the baseline and fails now | Regression, gate FAIL |
 | A check passed in the baseline and is not verified now (for example its script was removed) | Coverage reduced, gate FAIL |
 | A check failed in the baseline and still fails | Failure that already existed. Reported, not blamed on the change. Gate INCONCLUSIVE by default (`allowPreexistingFailures`). |
-| A check is blocked now (Docker unavailable, offline dependencies, timeout before it ran) | Infrastructure failure, gate INCONCLUSIVE |
+| A check is blocked now (Docker unavailable, offline dependencies) | Infrastructure failure, gate INCONCLUSIVE |
+| A check passed in the baseline and now cannot finish or start because the project hit a time, memory or workspace limit | Regression, gate FAIL |
 | Execution mode, report format or scoring version differ | Not comparable, gate INCONCLUSIVE |
 | Network, image, Node.js major version or platform differ | Listed as a limitation of the comparison |
 | Test files removed, install, build or test script changed (including `pre`, `post`, `prepare` and `dependencies` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
