@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type { Project, Stage, Result } from "../schemas/result.js";
 import { run } from "./process.js";
@@ -8,6 +9,22 @@ export type Policy = Pick<
 	"mode" | "network" | "timeout" | "memoryMiB" | "cpus"
 >;
 export const image = "node:22-bookworm-slim";
+/** Container limits when the caller names none. The workspace lives in this memory. */
+export const limits = {
+	memoryMiB: 4096,
+	cpus: Math.min(2, availableParallelism()),
+};
+function notExecuted(projects: Project[], mode: Policy["mode"]) {
+	if (mode === "static") return "Static inspection runs no commands";
+	if (!projects.length) return "No supported project manifest found";
+	if (projects.length > 1)
+		return `Found ${projects.length} projects. Name the folder of one of them`;
+	const { ecosystem, manager } = projects[0];
+	if (ecosystem === "Node" && manager === "undetermined")
+		return "No lockfile found. Execution needs package-lock.json";
+	if (manager === "ambiguous") return "More than one package manager found";
+	return `Execution supports npm and pip, not this ${ecosystem} project (${manager})`;
+}
 export async function execute(
 	root: string,
 	projects: Project[],
@@ -17,7 +34,7 @@ export async function execute(
 	const stages: Stage[] = ["Installation", "Build", "Tests"].map((name) => ({
 		name,
 		status: "NOT VERIFIED",
-		evidence: "No supported execution plan",
+		evidence: notExecuted(projects, policy.mode),
 	}));
 	if (
 		policy.mode === "static" ||
@@ -69,7 +86,7 @@ export async function execute(
 				"--cap-drop=ALL",
 				"--security-opt=no-new-privileges",
 				"--read-only",
-				"--pids-limit=128",
+				"--pids-limit=512",
 				"--memory",
 				`${policy.memoryMiB}m`,
 				"--memory-swap",
@@ -78,9 +95,10 @@ export async function execute(
 				String(policy.cpus),
 				"--log-driver=none",
 				"--tmpfs",
-				"/work:rw,size=384m,uid=1000,gid=1000",
+				// exec: project tools such as node_modules/.bin run from here.
+				`/work:rw,exec,size=${Math.floor(policy.memoryMiB / 2)}m,uid=1000,gid=1000`,
 				"--tmpfs",
-				"/tmp:rw,size=64m",
+				`/tmp:rw,size=${Math.floor(policy.memoryMiB / 4)}m`,
 				"--mount",
 				`type=bind,source=${cwd},destination=/source,readonly`,
 				"-e",
@@ -210,6 +228,20 @@ export async function execute(
 				)
 					stages[i].evidence += ` | npm ${code[1]}`;
 			}
+			// The container ran out of room. That says nothing about the project.
+			const full =
+				policy.mode === "docker" &&
+				!r.ok &&
+				(r.detail === "Exit 137" ||
+					(i === 0 && /\bENOSPC\b|No space left on device/i.test(r.text)));
+			if (full) {
+				stages[i].failure = undefined;
+				for (const s of stages.slice(i)) {
+					s.status = "BLOCKED";
+					s.evidence = `The container reached its ${policy.memoryMiB} MiB memory and workspace limit`;
+				}
+				break;
+			}
 			if (r.detail === "Time limit exceeded") {
 				for (const s of stages.slice(i + 1)) {
 					s.status = "BLOCKED";
@@ -252,6 +284,9 @@ export async function execute(
 				!(await docker(["network", "disconnect", "bridge", container])).ok
 			)
 				return blocked("Could not disable network after installation");
+			// The download cache takes workspace memory and is not needed again.
+			if (i === 0 && policy.mode === "docker")
+				await docker(["exec", container, "rm", "-rf", "/tmp/.npm"]);
 		}
 		return stages;
 	} finally {

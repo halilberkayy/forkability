@@ -1,0 +1,7 @@
+{
+  "name": "local-tool-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "build": "check-syntax index.js", "test": "node --test" },
+  "dependencies": { "check-syntax": "file:./fixtures/tool" }
+}

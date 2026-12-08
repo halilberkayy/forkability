@@ -290,6 +290,19 @@ describe("hostile or unsupported repositories never look verified", () => {
 		},
 	);
 
+	it("the Stop hook tells the user when nothing could be established", async () => {
+		const app = await copy("needs-network");
+		await captureBaseline(app, local);
+		const r = spawnSync(
+			process.execPath,
+			[CLI, "hook", "stop", "--unsafe-local"],
+			{ cwd: app, input: JSON.stringify({ cwd: app }), encoding: "utf8" },
+		);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("Forkability INCONCLUSIVE, not verified");
+		expect(r.stderr).toContain("--network");
+	});
+
 	it("the Stop hook ignores a stored result and verifies again", async () => {
 		const app = await copy("working");
 		await captureBaseline(app, local);
@@ -382,6 +395,21 @@ describe("comparison and gate rules", () => {
 		});
 		expect(evaluate(defaultPolicy(), st, null, null).gate).not.toBe("PASS");
 	});
+	it("tests already skipped in the baseline are not blamed on the change", async () => {
+		const a = await sample();
+		const skipped = evidence.parse({
+			...a,
+			checks: a.checks.map((c) =>
+				c.id === "test"
+					? { ...c, status: "NOT VERIFIED", failure: "skipped_tests" }
+					: c,
+			),
+		});
+		const gate = (x: Evidence, y: Evidence) =>
+			evaluate(defaultPolicy(), y, x, compare(x, y)).gate;
+		expect(gate(skipped, skipped)).toBe("INCONCLUSIVE");
+		expect(gate(a, skipped)).toBe("FAIL");
+	});
 	it("a blocked check is infrastructure, and skipped tests fail a required check", async () => {
 		const a = await sample();
 		const blocked = evidence.parse({
@@ -461,7 +489,14 @@ describe("MCP server", () => {
 		});
 		await client.connect(transport);
 		try {
-			const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+			const listed = (await client.listTools()).tools;
+			const tools = listed.map((t) => t.name).sort();
+			expect(
+				listed
+					.filter((t) => t.annotations?.readOnlyHint)
+					.map((t) => t.name)
+					.sort(),
+			).toEqual(["forkability_get_report", "forkability_inspect"]);
 			expect(tools).toEqual([
 				"forkability_capture_baseline",
 				"forkability_get_report",
@@ -483,6 +518,9 @@ describe("MCP server", () => {
 			expect(bad.error).toBe(true);
 			const ins = await call("forkability_inspect", { path: app });
 			expect(JSON.parse(ins.text).projects[0].ecosystem).toBe("Node");
+			const none = await call("forkability_get_report", { path: app });
+			expect(JSON.parse(none.text).report).toBe(null);
+			expect(existsSync(join(app, ".forkability"))).toBe(false);
 			const base = await call("forkability_capture_baseline", {
 				path: app,
 				mode: "local",
@@ -588,6 +626,10 @@ describe("agent configuration", () => {
 			spawnSync(process.execPath, [CLI, ...a], { cwd: app, encoding: "utf8" });
 		const preview = cli("init", "--agent", "claude");
 		expect(preview.stdout).toContain('"Stop"');
+		expect(preview.stdout).toContain('"forkability hook stop"');
+		expect(cli("init", "--agent", "claude", "--network").stdout).toContain(
+			'"forkability hook stop --network"',
+		);
 		expect(spawnSync("ls", [".mcp.json"], { cwd: app }).status).not.toBe(0);
 		await writeFile(join(app, ".mcp.json"), '{"mcpServers":{}}\n');
 		const w = cli("init", "--agent", "claude", "--write");

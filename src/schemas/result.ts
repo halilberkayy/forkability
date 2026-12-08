@@ -12,7 +12,7 @@ export const config = z.strictObject({
 		.strictObject({
 			docker: z.boolean().optional(),
 			timeout: z.number().int().min(1).max(1800).optional(),
-			memoryLimit: z.number().int().min(128).max(2048).optional(),
+			memoryLimit: z.number().int().min(128).max(16384).optional(),
 			cpuLimit: z.number().min(0.1).max(2).optional(),
 		})
 		.optional(),

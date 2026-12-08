@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scan } from "../core/scanner.js";
+import { limits } from "../runners/execution.js";
 import { result, config } from "../schemas/result.js";
 import { reports, badge, write } from "../reporters/index.js";
 import { VERSION } from "../version.js";
@@ -13,7 +14,7 @@ forkability baseline <path> [--docker|--unsafe-local] [--network] [--policy file
 forkability verify <path> [--policy file] [--json]
 forkability compare <baseline.json> <current.json> [--json]
 forkability mcp [--root dir ...] [--allow-unsafe-local]
-forkability init --agent claude|codex|cursor [--write]
+forkability init --agent claude|codex|cursor [--network] [--write]
 forkability doctor [path]
 forkability report [--output directory] [--format html|json|markdown]
 forkability badge [--output directory]
@@ -154,8 +155,8 @@ async function main() {
 		mode,
 		network: !v["no-network"] && (v.network ?? cfg.scan?.network ?? false),
 		timeout,
-		memoryMiB: cfg.execution?.memoryLimit ?? 768,
-		cpus: cfg.execution?.cpuLimit ?? 1,
+		memoryMiB: cfg.execution?.memoryLimit ?? limits.memoryMiB,
+		cpus: cfg.execution?.cpuLimit ?? limits.cpus,
 	});
 	console.log(
 		"[2] Environment detection:",

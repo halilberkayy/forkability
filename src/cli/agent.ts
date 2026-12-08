@@ -60,22 +60,27 @@ function printSummary(s: ReturnType<typeof summarize>, json: boolean) {
 const CLAUDE_MCP = {
 	mcpServers: { forkability: { command: "forkability", args: ["mcp"] } },
 };
-const CLAUDE_HOOK = {
+const claudeHook = (network: boolean) => ({
 	hooks: {
 		Stop: [
 			{
 				hooks: [
-					{ type: "command", command: "forkability hook stop", timeout: 900 },
+					{
+						type: "command",
+						command: `forkability hook stop${network ? " --network" : ""}`,
+						timeout: 900,
+					},
 				],
 			},
 		],
 	},
-};
+});
 const CURSOR_MCP = {
 	mcpServers: {
 		forkability: {
 			type: "stdio",
 			command: "forkability",
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: Cursor expands it
 			args: ["mcp", "--root", "${workspaceFolder}"],
 		},
 	},
@@ -93,8 +98,9 @@ async function writeNew(path: string, data: unknown) {
 	console.log(`Created ${path}`);
 }
 
-async function init(agent: string, write: boolean) {
+async function init(agent: string, write: boolean, network: boolean) {
 	if (agent === "claude") {
+		const hook = claudeHook(network);
 		console.log(`Claude Code, project scope. Files are only written with --write and never overwritten.
 
 .mcp.json
@@ -102,12 +108,13 @@ ${JSON.stringify(CLAUDE_MCP, null, 2)}
 
 .claude/settings.json (optional Stop hook: when a baseline exists, verify before Claude finishes;
 a failed gate sends the reasons back to Claude once per stop)
-${JSON.stringify(CLAUDE_HOOK, null, 2)}
+${JSON.stringify(hook, null, 2)}
 
-Then: forkability baseline .   (before the agent starts changing code)`);
+Then: forkability baseline .${network ? " --network" : ""}   (before the agent starts changing code)
+${network ? "" : "\nDoes the project install packages? Run this with --network, and the baseline too.\nNetwork is then allowed for the install step only."}`);
 		if (write) {
 			await writeNew(".mcp.json", CLAUDE_MCP);
-			await writeNew(join(".claude", "settings.json"), CLAUDE_HOOK);
+			await writeNew(join(".claude", "settings.json"), hook);
 		}
 	} else if (agent === "cursor") {
 		console.log(
@@ -118,6 +125,10 @@ Then: forkability baseline .   (before the agent starts changing code)`);
 		console.log(`Codex reads MCP servers from its own configuration. Add the server with:
 
   codex mcp add forkability -- forkability mcp
+
+Verification can take minutes. Raise the limit in the same server's entry in config.toml:
+
+  tool_timeout_sec = 900
 
 This changes your Codex configuration, so forkability does not run it for you.`);
 	} else throw Error("Use --agent claude, codex or cursor");
@@ -134,7 +145,8 @@ async function readStdin(limit = 1_000_000) {
 
 /**
  * Claude Code Stop hook. Exit 2 with a reason on stderr asks Claude to keep
- * working; any other outcome lets it stop. stop_hook_active is set when Claude
+ * working; any other outcome lets it stop. Exit 1 shows stderr to the user only,
+ * so a result that could not be established is never silent. stop_hook_active is set when Claude
  * is already continuing because of a stop hook, so at most one correction round
  * is requested per stop and the hook cannot loop.
  */
@@ -151,7 +163,16 @@ async function stopHook(options: RunOptions) {
 	try {
 		// Stored results sit inside the checkout, so they never decide the hook.
 		const { summary } = await verify(root, options);
-		if (summary.gate !== "FAIL") return 0;
+		if (summary.gate === "PASS") return 0;
+		if (summary.gate !== "FAIL") {
+			console.error(
+				`Forkability ${summary.gate}, not verified: ${summary.reasons.slice(0, 3).join(" ")}`.slice(
+					0,
+					600,
+				),
+			);
+			return 1;
+		}
 		const lines = [
 			"Forkability verification failed for the current files. Fix these before finishing, or explain why they are expected:",
 			...summary.reasons.slice(0, 8).map((r: string) => `- ${r}`),
@@ -307,7 +328,7 @@ export async function agentCommands(
 		return true;
 	}
 	if (cmd === "init" && v.agent) {
-		await init(String(v.agent), Boolean(v.write));
+		await init(String(v.agent), Boolean(v.write), Boolean(v.network));
 		return true;
 	}
 	return false;

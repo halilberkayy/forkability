@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { snapshot } from "../core/inspect.js";
 import { scanDetailed } from "../core/scanner.js";
 import { reports } from "../reporters/index.js";
-import type { Policy as RunPolicy } from "../runners/execution.js";
+import { limits, type Policy as RunPolicy } from "../runners/execution.js";
 import { type Comparison, compare } from "./compare.js";
 import {
 	buildEvidence,
@@ -28,29 +28,32 @@ export type RunOptions = Partial<
 	policyPath?: string;
 };
 
-/** Local verification state lives in an ignored folder unless the caller names another place. */
-export async function storeDir(root: string, override?: string) {
-	const dir = override ?? join(root, ".forkability");
-	// A checkout can contain a committed .forkability entry. Refuse symlinks so
-	// writes can never be redirected outside the store.
+/** Refuse a store that is, or contains, a symlink a checkout could have planted. */
+async function checkStore(root: string, dir: string, inside: boolean) {
 	const entry = await lstat(dir).catch(() => null);
-	if (entry?.isSymbolicLink() || (entry && !entry.isDirectory()))
+	if (!entry) return false;
+	if (entry.isSymbolicLink() || !entry.isDirectory())
 		throw Error(`${dir} must be a real directory, not a symlink or file`);
-	await mkdir(dir, { recursive: true });
-	if (!override) {
-		const rel = relative(root, await realpath(dir));
-		if (rel !== ".forkability")
-			throw Error("The .forkability directory resolves outside the repository");
-	}
+	if (inside && relative(root, await realpath(dir)) !== STORE)
+		throw Error("The .forkability directory resolves outside the repository");
 	for (const name of STORE_ENTRIES) {
 		const child = await lstat(join(dir, name)).catch(() => null);
 		if (child?.isSymbolicLink())
 			throw Error(`${join(dir, name)} is a symlink; remove it and retry`);
 	}
+	return true;
+}
+
+/** Local verification state lives in an ignored folder unless the caller names another place. */
+export async function storeDir(root: string, override?: string) {
+	const dir = override ?? join(root, STORE);
+	if (!(await checkStore(root, dir, !override)))
+		await mkdir(dir, { recursive: true });
 	await writeSafe(join(dir, ".gitignore"), "*\n");
 	return dir;
 }
 
+const STORE = ".forkability";
 const STORE_ENTRIES = [
 	".gitignore",
 	"baseline.json",
@@ -122,8 +125,7 @@ async function produce(
 		mode,
 		network: options.network ?? false,
 		timeout: options.timeout ?? 120,
-		memoryMiB: 768,
-		cpus: 1,
+		...limits,
 	});
 	return {
 		report: run.result,
@@ -241,7 +243,8 @@ export function summarize(
 
 export async function latest(input: string, store?: string) {
 	const root = await localRoot(input),
-		dir = await storeDir(root, store);
+		dir = store ?? join(root, STORE);
+	if (!(await checkStore(root, dir, !store))) return null;
 	const ev = await readEvidence(join(dir, "latest.json"));
 	if (!ev) return null;
 	const tree = await treeFingerprint(root);

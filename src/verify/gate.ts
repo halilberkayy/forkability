@@ -73,9 +73,18 @@ export function evaluate(
 			continue;
 		}
 		// NOT VERIFIED
-		if (c.failure === "skipped_tests")
+		if (c.failure === "skipped_tests" && before?.failure === "skipped_tests")
+			unknown.push(
+				`Required check ${id} reports skipped or absent tests, as it already did in the baseline.`,
+			);
+		else if (c.failure === "skipped_tests")
 			fail.push(`Required check ${id} reported skipped or absent tests.`);
-		else if (id === "build" && !c.command && !before?.command)
+		else if (
+			id === "build" &&
+			current.coverage.executed > 0 &&
+			!c.command &&
+			!before?.command
+		)
 			notes.push(
 				`Required check ${id} does not apply: the project declares no command for it.`,
 			);

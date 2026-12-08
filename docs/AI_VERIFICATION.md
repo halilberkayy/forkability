@@ -5,10 +5,14 @@ Your AI says it works. This is how Forkability checks that claim with execution 
 ## Workflow
 
 ```sh
-forkability baseline .     # before the agent starts: run install, build, tests and store the result
+docker pull node:22-bookworm-slim   # once; python:3.12-slim for Python projects
+
+forkability baseline . --network     # before the agent starts: run install, build, tests and store the result
 # ... the agent changes code ...
-forkability verify .       # run the same checks again, compare, evaluate the gate
+forkability verify . --network       # run the same checks again, compare, evaluate the gate
 ```
+
+`--network` lets the install step download packages. Leave it out for projects without dependencies.
 
 `baseline` and `verify` run in a disposable Docker container with no network by default (`--docker`). Pass `--network` to allow network for the install step only; the container is disconnected before build and tests. `--unsafe-local` runs on your machine with your permissions and is for code you trust. Pass the same flags to `verify` as to `baseline`. Execution settings are never read from the stored baseline, because a repository could ship one that asks for host execution; a different mode makes the result INCONCLUSIVE instead.
 
@@ -56,6 +60,8 @@ A policy is JSON data with no expression language. It is read only from a path y
 }
 ```
 
+Tests that were already skipped in the baseline make the gate INCONCLUSIVE; newly skipped tests fail it.
+
 A project without a build command is reported as not applicable for `build`. A project without a test command, or one Forkability cannot execute (for example pnpm, Yarn or a workspace with several projects), is INCONCLUSIVE.
 
 ## Files
@@ -69,18 +75,18 @@ Evidence contains statuses, commands, exit codes, durations, failure categories,
 ### Claude Code
 
 ```sh
-forkability init --agent claude          # preview
-forkability init --agent claude --write  # create .mcp.json and .claude/settings.json if they do not exist
+forkability init --agent claude --network          # preview
+forkability init --agent claude --network --write  # create .mcp.json and .claude/settings.json if they do not exist
 ```
 
 - **MCP server** (`.mcp.json`): tools `forkability_inspect`, `forkability_capture_baseline`, `forkability_verify` and `forkability_get_report`. Claude Code asks you to approve project MCP servers the first time.
-- **Stop hook** (`.claude/settings.json`, optional): when a baseline exists, the hook verifies the current files as Claude tries to finish. If the gate fails it exits with code 2 and the reasons, which sends Claude back to work. When Claude is already continuing because of a stop hook (`stop_hook_active`), the hook lets it stop, so there is at most one correction round per stop and no loop. Without a baseline it does nothing. It runs the checks on every stop and never trusts a stored result. The hook uses Docker without network; add `--network` or `--unsafe-local` to its command if the baseline was captured that way. Remove the `Stop` entry to turn it off.
+- **Stop hook** (`.claude/settings.json`, optional): when a baseline exists, the hook verifies the current files as Claude tries to finish. If the gate fails it exits with code 2 and the reasons, which sends Claude back to work. When Claude is already continuing because of a stop hook (`stop_hook_active`), the hook lets it stop, so there is at most one correction round per stop and no loop. Without a baseline it does nothing. It runs the checks on every stop and never trusts a stored result. When the result is INCONCLUSIVE, Claude may stop and you see the reason. The hook uses Docker without network unless its command has `--network`, which `init --network` adds. Remove the `Stop` entry to turn it off.
 
 Existing files are never overwritten: `init` prints what to merge instead. Both were tested in a real headless session; see [the demo](demo/ai-verify.md).
 
 ### Codex
 
-`forkability init --agent codex` prints the command `codex mcp add forkability -- forkability mcp`. It changes your Codex configuration, so Forkability does not run it for you. Not yet tested in a Codex session.
+`forkability init --agent codex` prints the command `codex mcp add forkability -- forkability mcp`. It changes your Codex configuration, so Forkability does not run it for you. Verification can take minutes, so raise `tool_timeout_sec` for the server in `config.toml`. Codex asks before it runs the tool; `codex exec` cannot ask, so there the tool needs `approval_mode = "approve"` under `[mcp_servers.forkability.tools.forkability_verify]` ([Codex MCP documentation](https://developers.openai.com/codex/mcp)). Tested in a real `codex exec` session; see [the demo](demo/ai-verify.md).
 
 ### Cursor
 
@@ -94,7 +100,9 @@ Existing files are never overwritten: `init` prints what to merge instead. Both 
 
 - **Not tamper-proof.** An agent with write access to your filesystem can edit `.forkability/` files, the policy file, or Forkability itself. Local reports are evidence for you, not an attestation for third parties. The fingerprints show what was verified; they do not prove that the commands ran. Review signals cover script text and test files, not every helper a script calls. For enforcement, run verification in CI with a policy the change under review cannot modify.
 - **Scope.** Passing checks show that the declared install, build and test commands succeeded under the recorded conditions. They do not show that the code is correct, secure, complete or production ready, or that it does what was asked.
-- **Ecosystems.** Execution supports one npm project with a lockfile or one Python project with `requirements.txt`. Other projects get static inspection only, and the gate cannot pass on static evidence.
+- **Ecosystems.** Execution supports one npm project with a lockfile or one Python project with `requirements.txt`. Other projects get static inspection only, and the gate cannot pass on static evidence. The Docker image is Node.js 22 or Python 3.12 without extra system packages, so tests that need git, a browser or a database fail there, in the baseline too.
+- **Size.** A container has 4 GiB of memory, and the workspace, including `node_modules`, can use half of it. A container that runs full is reported as blocked, not failed.
+- **Hidden files.** Files whose name starts with a dot are not copied or fingerprinted, except recognized metadata such as `.nvmrc` and `.env.example`. A build that needs one fails here, and a change to one is not seen.
 - **Startup checks.** Starting the application and probing it are not implemented in this version.
 - **Docker.** Containers share the host kernel; Docker is not an absolute security boundary. Use a disposable VM or CI runner for code you do not trust.
 

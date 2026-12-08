@@ -13,8 +13,21 @@ This file follows Keep a Changelog. Versions follow Semantic Versioning.
 - Verification policy files, read only from an explicit `--policy` path and fingerprinted with the baseline.
 - Local stdio MCP server (`forkability mcp`) restricted to authorized roots.
 - `init --agent claude|codex|cursor` with a Claude Code Stop hook (`forkability hook stop`) that cannot loop, and `doctor`.
+- A project that cannot be executed, or has no test command, is INCONCLUSIVE.
+- The Stop hook tells the user when a result is INCONCLUSIVE.
 - Stage duration, exit code, failure category and a redacted output excerpt for failed stages.
 
+### Changed
+
+- Containers get 4 GiB of memory by default, up to 2 CPUs and 512 processes, and a larger workspace, so projects with real dependencies fit. `memoryLimit` accepts up to 16384.
+- Sample projects in `fixtures`, `__fixtures__` and `testdata` folders inside a project no longer stop it from being executed.
+- A check that was not executed says why.
+
+### Fixed
+
+- Tools in `node_modules/.bin`, such as `tsc` or `vitest`, could not start in Docker, so most projects with dependencies failed to build.
+- A container that runs out of memory or workspace is reported as BLOCKED, not as a failure of the project.
+- Skipped tests are recognized in colored output, and color codes are removed from excerpts.
 
 ## [0.1.0] - 2026-12-05
 

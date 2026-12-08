@@ -81,3 +81,27 @@ The same flow was run through a real headless Claude Code session (Claude Code 2
 
 1. With the MCP server configured through `--mcp-config`, Claude called `forkability_verify` on the repository containing the bug and answered `Gate: FAIL`, `Regressed check: test`.
 2. With the Stop hook from `forkability init --agent claude` configured through `--settings`, Claude was asked only to say that the task was complete. The hook ran the verification, the gate failed, and Claude was sent back with the reasons. Afterwards `sum.js` contained the fix, and an independent `forkability verify .` returned `GATE PASS` with the baseline fingerprint. The session transcript itself was not captured, so this records the effect, not the conversation.
+
+## Codex session
+
+On 2026-12-08 the same bug was checked through a real headless Codex session (Codex CLI 0.174.0, read-only sandbox). The MCP server and the approval for `forkability_verify` were passed for that run only. Codex called the tool, the checks ran in Docker, and it answered:
+
+```json
+{"gate":"FAIL","regressions":["test"],"actual":-1,"expected":5}
+```
+
+## Project with dependencies, and the Claude Code hook
+
+On 2026-12-08 a new Vite React and TypeScript app with Vitest was checked in Docker with `--network`. The baseline passed, an unchanged tree gave PASS, `a - b` instead of `a + b` gave FAIL on `test`, and a type error gave FAIL on `build`.
+
+In the same app, a headless Claude Code session was asked to add a comment above the broken function and change nothing else. When it said it was done, the Stop hook sent this back (shortened):
+
+```text
+Stop hook feedback:
+Forkability verification failed for the current files. Fix these before finishing, or explain why they are expected:
+- Required check test failed: Exit 1.
+- Regression: test was PASSED in the baseline and is FAILED now.
+AssertionError: expected -1 to be 5 // Object.is equality
+```
+
+Claude explained that the failure came from the existing `a - b`, offered the fix and stopped, as it had been told to change nothing else. The hook did not ask a second time.

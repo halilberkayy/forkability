@@ -65,6 +65,8 @@ const ignore = new Set([
 	"coverage",
 	"forkability-output",
 ]);
+/** Sample projects that belong to the tests of the project above them. */
+const samples = new Set(["fixtures", "__fixtures__", "testdata"]);
 export async function snapshot(
 	root: string,
 	dest: string | null,
@@ -114,7 +116,8 @@ async function read(path: string) {
 }
 export async function inspect(root: string) {
 	const projects: Project[] = [];
-	async function visit(dir: string) {
+	async function visit(dir: string, inProject: boolean) {
+		const before = projects.length;
 		const entries = await readdir(dir, { withFileTypes: true }),
 			names = entries.filter((e) => e.isFile()).map((e) => e.name);
 		for (const [ecosystem, options] of Object.entries(manifests)) {
@@ -287,9 +290,11 @@ export async function inspect(root: string) {
 			}
 			projects.push(p);
 		}
+		const nested = inProject || projects.length > before;
 		for (const e of entries.filter((e) => e.isDirectory()))
-			await visit(join(dir, e.name));
+			if (!nested || !samples.has(e.name))
+				await visit(join(dir, e.name), nested);
 	}
-	await visit(root);
+	await visit(root, false);
 	return projects;
 }

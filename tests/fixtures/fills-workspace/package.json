@@ -1,0 +1,10 @@
+{
+  "name": "fills-workspace-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install": "node -e \"for(let i=0;i<512;i++)require('fs').appendFileSync('filler',Buffer.alloc(1048576))\"",
+    "build": "node -v",
+    "test": "node -v"
+  }
+}

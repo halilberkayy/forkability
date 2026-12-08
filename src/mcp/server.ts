@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { scan } from "../core/scanner.js";
+import { limits } from "../runners/execution.js";
 import { redact } from "../security/redact.js";
 import { VERSION } from "../version.js";
 import {
@@ -75,6 +76,14 @@ const exec = {
 		.describe("Seconds per command, at most 600. Default 120."),
 };
 
+const reads = { readOnlyHint: true, openWorldHint: false };
+// Writes reports to .forkability and runs project commands on a copy of the files.
+const runs = {
+	readOnlyHint: false,
+	destructiveHint: false,
+	idempotentHint: true,
+};
+
 export function createServer(options: ServerOptions) {
 	const server = new McpServer({ name: "forkability", version: VERSION });
 	const guard = (m?: "docker" | "local") => {
@@ -91,6 +100,7 @@ export function createServer(options: ServerOptions) {
 		{
 			description: `Read a repository's manifests, lockfiles, scripts, runtimes and README commands without executing anything and without network. Returns detected projects and documentation mismatches.${NOTE}`,
 			inputSchema: z.object(common),
+			annotations: reads,
 		},
 		async ({ path }) => {
 			try {
@@ -99,8 +109,7 @@ export function createServer(options: ServerOptions) {
 					mode: "static",
 					network: false,
 					timeout: 30,
-					memoryMiB: 768,
-					cpus: 1,
+					...limits,
 				});
 				return text({
 					tree: r.snapshotHash,
@@ -119,6 +128,7 @@ export function createServer(options: ServerOptions) {
 		{
 			description: `Run the repository's own install, build and test commands (from its manifest, never from the README) in an isolated container and store the result as the baseline in <path>/.forkability/baseline.json. Call this before changing code. Can take several minutes. Network is off unless network is true.${NOTE}`,
 			inputSchema: z.object(exec),
+			annotations: runs,
 		},
 		async ({ path, mode, network, timeout }) => {
 			try {
@@ -148,6 +158,7 @@ export function createServer(options: ServerOptions) {
 		{
 			description: `Run install, build and tests again, compare with the baseline and evaluate the gate. Pass the same mode and network values as for the baseline. Returns gate (PASS, FAIL, INCONCLUSIVE), regressions, failures that already existed in the baseline, review signals such as removed tests or a changed test script, and bounded output excerpts of failed commands. Can take several minutes.${NOTE}`,
 			inputSchema: z.object(exec),
+			annotations: runs,
 		},
 		async ({ path, mode, network, timeout }) => {
 			try {
@@ -166,6 +177,7 @@ export function createServer(options: ServerOptions) {
 		{
 			description: `Return the most recent verification summary for a repository without running anything, and whether it still matches the files on disk (fresh: false means the code changed after that verification and the result is stale).${NOTE}`,
 			inputSchema: z.object(common),
+			annotations: reads,
 		},
 		async ({ path }) => {
 			try {

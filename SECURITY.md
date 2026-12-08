@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | yes |
+| 0.2.x | yes |
 
 Fixes go into the latest release only.
 
@@ -35,4 +35,4 @@ Use a trusted Docker daemon. Never pass a Docker socket, host credentials, secre
 
 Snapshots omit symlinks, hidden files except recognized metadata, common output and dependency directories, and common key file extensions. Review the source before opting in to installation network access. A repository can contain sensitive files under arbitrary names. Installed code can read all included source. A successful command can misrepresent what it checked.
 
-Use a dedicated output directory controlled by your account. Inspect reports before sharing. File names, script names, project paths and declared metadata appear as evidence. Raw child stdout, stderr, environment values and script bodies are omitted. Local execution cannot enforce Docker resource limits or network isolation. A forced host shutdown may leave temporary resources that need manual removal.
+Use a dedicated output directory controlled by your account. Inspect reports before sharing. File names, script names, project paths and declared metadata appear as evidence. For a failed command, reports include a redacted excerpt of at most 1,200 characters of its output, so a program that prints a secret in an unusual format can leak it there. Verification evidence also records redacted install, build and test script bodies. Environment values are omitted. Local execution cannot enforce Docker resource limits or network isolation. A forced host shutdown may leave temporary resources that need manual removal.

@@ -94,6 +94,17 @@ describe("passport", () => {
 			"[redacted] token=[redacted]",
 		);
 	});
+	it("does not count sample projects of the tests as projects", async () => {
+		const r = await scan(fixture("local-tool"), policy);
+		expect(r.projects.map((p) => p.path)).toEqual(["."]);
+		expect(
+			(await scan("tests/fixtures", policy)).projects.length,
+		).toBeGreaterThan(5);
+	});
+	it("says why nothing was executed", async () => {
+		const r = await scan(fixture("monorepo"), { ...policy, mode: "local" });
+		expect(r.stages[0].evidence).toContain("Name the folder of one of them");
+	});
 	it("tracks undocumented environment names", async () =>
 		expect(
 			(await scan(fixture("missing-env"), policy)).projects[0].missingEnv,
@@ -116,6 +127,23 @@ describe("passport", () => {
 			expect(
 				(await scan(fixture("working"), { ...policy, mode: "docker" })).status,
 			).toBe("VERIFIED");
+			// The build calls a tool through node_modules/.bin, as real projects do.
+			const tool = await scan(fixture("local-tool"), {
+				...policy,
+				mode: "docker",
+			});
+			expect(tool.stages.map((s) => s.status)).toEqual([
+				"PASSED",
+				"PASSED",
+				"PASSED",
+			]);
+			const full = await scan(fixture("fills-workspace"), {
+				...policy,
+				mode: "docker",
+				memoryMiB: 128,
+			});
+			expect(full.stages[0].status).toBe("BLOCKED");
+			expect(full.stages[0].evidence).toContain("128 MiB");
 		},
 		90000,
 	);

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 const searchPath = () =>
 	(process.env.PATH ?? "").split(delimiter).filter(isAbsolute);
 /**
@@ -63,7 +64,7 @@ export async function run(
 					: signal
 						? `Signal ${signal}`
 						: `Exit ${code}`,
-				text,
+				text: stripVTControlCharacters(text),
 			});
 		});
 	});
