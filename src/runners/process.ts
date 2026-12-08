@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -49,7 +49,21 @@ export async function run(
 				try {
 					process.kill(-child.pid, "SIGKILL");
 				} catch {}
-			} else child.kill("SIGKILL");
+			} else {
+				// Windows has no process groups. Killing only the child leaves its own
+				// children running with the output pipes open, and the run never ends.
+				if (child.pid)
+					spawnSync(
+						join(
+							process.env.SystemRoot ?? "C:\\Windows",
+							"System32",
+							"taskkill.exe",
+						),
+						["/PID", String(child.pid), "/T", "/F"],
+						{ stdio: "ignore", windowsHide: true, timeout: 10_000 },
+					);
+				child.kill("SIGKILL");
+			}
 		}, seconds * 1000);
 		child.on("error", () => {
 			clearTimeout(timer);

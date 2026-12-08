@@ -171,6 +171,6 @@ export async function scanDetailed(input: string, policy: Policy) {
 		);
 		return { result: parsed, files, scripts };
 	} finally {
-		await rm(temp, { recursive: true, force: true });
+		await rm(temp, { recursive: true, force: true, maxRetries: 5 });
 	}
 }
