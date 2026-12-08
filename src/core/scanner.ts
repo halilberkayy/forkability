@@ -6,11 +6,14 @@ import { result, type Project, type Stage } from "../schemas/result.js";
 import { execute, type Policy } from "../runners/execution.js";
 import { run } from "../runners/process.js";
 import { publicMetadata } from "../security/redact.js";
-const LIFECYCLE = ["install", "build", "test"].flatMap((s) => [
-	`pre${s}`,
-	s,
-	`post${s}`,
-]);
+const LIFECYCLE = [
+	"prepublish",
+	...["install", "prepare", "build", "test"].flatMap((s) => [
+		`pre${s}`,
+		s,
+		`post${s}`,
+	]),
+];
 /** Script bodies of the project that gets executed, read from the snapshot before anything runs. */
 async function lifecycleScripts(
 	work: string,

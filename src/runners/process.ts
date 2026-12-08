@@ -1,5 +1,18 @@
 import { spawn } from "node:child_process";
-import { delimiter, isAbsolute } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+const searchPath = () =>
+	(process.env.PATH ?? "").split(delimiter).filter(isAbsolute);
+/**
+ * Windows looks for a bare program name in the working directory first, which
+ * can be an untrusted checkout. Resolve it from PATH only.
+ */
+function locate(bin: string) {
+	if (process.platform !== "win32" || isAbsolute(bin)) return bin;
+	return searchPath()
+		.map((dir) => join(dir, `${bin}.exe`))
+		.find((path) => existsSync(path));
+}
 export async function run(
 	bin: string,
 	args: string[],
@@ -7,14 +20,14 @@ export async function run(
 	seconds: number,
 	env: NodeJS.ProcessEnv = {},
 ): Promise<{ ok: boolean; detail: string; text: string }> {
+	const program = locate(bin);
+	if (!program)
+		return { ok: false, detail: "Executable unavailable", text: "" };
 	return new Promise((resolve) => {
-		const child = spawn(bin, args, {
+		const child = spawn(program, args, {
 			cwd,
 			env: {
-				PATH: (process.env.PATH ?? "")
-					.split(delimiter)
-					.filter(isAbsolute)
-					.join(delimiter),
+				PATH: searchPath().join(delimiter),
 				SystemRoot: process.env.SystemRoot,
 				...env,
 			},

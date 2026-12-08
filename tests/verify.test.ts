@@ -14,6 +14,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, describe, expect, it } from "vitest";
 import { authorize } from "../src/mcp/server.js";
+import { run } from "../src/runners/process.js";
 import { compare } from "../src/verify/compare.js";
 import { type Evidence, evidence, gitState } from "../src/verify/evidence.js";
 import {
@@ -251,11 +252,10 @@ describe("hostile or unsupported repositories never look verified", () => {
 
 	it("a project without a test command is inconclusive, without a build command is not", async () => {
 		const noTest = await copy("working");
-		await edit(
-			join(noTest, "package.json"),
-			',\n    "test": "node --test sum.test.cjs"',
-			"",
-		);
+		const manifest = join(noTest, "package.json");
+		const pkg = JSON.parse(await readFile(manifest, "utf8"));
+		delete pkg.scripts.test;
+		await writeFile(manifest, JSON.stringify(pkg));
 		expect((await verify(noTest, local)).gate.gate).toBe("INCONCLUSIVE");
 		const noBuild = await copy("working");
 		await edit(
@@ -323,7 +323,21 @@ describe("hostile or unsupported repositories never look verified", () => {
 		await captureBaseline(app, local);
 		await edit(manifest, '"test":', '"pretest": "node -e 0", "test":');
 		expect(await signals()).toContain("test_command_changed");
+		await captureBaseline(app, local);
+		await edit(manifest, '"test":', '"postinstall": "node -e 0", "test":');
+		expect(await signals()).toEqual(["install_script_changed"]);
 	});
+
+	it.runIf(process.platform === "win32")(
+		"a program placed in the checkout is never run instead of the installed one",
+		async () => {
+			const app = await copy("working");
+			await cp(process.execPath, join(app, "fk-probe.exe"));
+			const r = await run("fk-probe", ["--version"], app, 30);
+			expect(r).toMatchObject({ ok: false, detail: "Executable unavailable" });
+			expect((await run("git", ["--version"], app, 30)).ok).toBe(true);
+		},
+	);
 });
 
 describe("comparison and gate rules", () => {

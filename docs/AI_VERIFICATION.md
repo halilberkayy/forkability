@@ -35,7 +35,7 @@ Unknown never becomes PASS, and the numeric score never overrides a failed requi
 | A check is blocked now (Docker unavailable, offline dependencies, timeout before it ran) | Infrastructure failure, gate INCONCLUSIVE |
 | Execution mode, report format or scoring version differ | Not comparable, gate INCONCLUSIVE |
 | Network, image, Node.js major version or platform differ | Listed as a limitation of the comparison |
-| Test files removed, test or build script changed (including `pre` and `post` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
+| Test files removed, install, build or test script changed (including `pre`, `post` and `prepare` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
 | Test files modified, lockfiles changed | Reported for information |
 
 Test files are recognized by name (`test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`). This is a heuristic signal: a legitimate refactor can trigger it, which is why the default is "review", not "fail".
@@ -92,7 +92,7 @@ Existing files are never overwritten: `init` prints what to merge instead. Both 
 
 ## Limitations
 
-- **Not tamper-proof.** An agent with write access to your filesystem can edit `.forkability/` files, the policy file, or Forkability itself. Local reports are evidence for you, not an attestation for third parties. The fingerprints show what was verified; they do not prove that the commands ran. For enforcement, run verification in CI with a policy the change under review cannot modify.
+- **Not tamper-proof.** An agent with write access to your filesystem can edit `.forkability/` files, the policy file, or Forkability itself. Local reports are evidence for you, not an attestation for third parties. The fingerprints show what was verified; they do not prove that the commands ran. Review signals cover script text and test files, not every helper a script calls. For enforcement, run verification in CI with a policy the change under review cannot modify.
 - **Scope.** Passing checks show that the declared install, build and test commands succeeded under the recorded conditions. They do not show that the code is correct, secure, complete or production ready, or that it does what was asked.
 - **Ecosystems.** Execution supports one npm project with a lockfile or one Python project with `requirements.txt`. Other projects get static inspection only, and the gate cannot pass on static evidence.
 - **Startup checks.** Starting the application and probing it are not implemented in this version.

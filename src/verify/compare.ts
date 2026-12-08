@@ -27,6 +27,7 @@ export type Integrity = {
 		| "test_files_modified"
 		| "test_command_changed"
 		| "build_command_changed"
+		| "install_script_changed"
 		| "test_config_changed"
 		| "lockfile_changed";
 	detail: string;
@@ -131,11 +132,18 @@ export function compare(baseline: Evidence, current: Evidence): Comparison {
 			review: false,
 		});
 	// npm runs the pre and post scripts as part of the same command.
-	for (const [key, signal] of [
-		["test", "test_command_changed"],
-		["build", "build_command_changed"],
+	// npm runs pre and post scripts as part of the same command, and npm ci also
+	// runs the prepare scripts.
+	const around = (name: string) => [`pre${name}`, name, `post${name}`];
+	for (const [names, signal] of [
+		[around("test"), "test_command_changed"],
+		[around("build"), "build_command_changed"],
+		[
+			[...around("install"), "prepublish", ...around("prepare")],
+			"install_script_changed",
+		],
 	] as const)
-		for (const name of [`pre${key}`, key, `post${key}`]) {
+		for (const name of names) {
 			const a = baseline.inputs,
 				b = current.inputs;
 			if (a.scriptHashes[name] === b.scriptHashes[name]) continue;
