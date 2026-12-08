@@ -395,6 +395,27 @@ describe("comparison and gate rules", () => {
 		});
 		expect(evaluate(defaultPolicy(), st, null, null).gate).not.toBe("PASS");
 	});
+	it("a check that passed before cannot hide behind a resource limit", async () => {
+		const a = await sample();
+		const limited = evidence.parse({
+			...a,
+			checks: a.checks.map((c) =>
+				c.id === "test"
+					? { ...c, status: "BLOCKED", failure: "resource_limit" }
+					: c,
+			),
+		});
+		const c = compare(a, limited);
+		expect(c.outcome).toBe("regressed");
+		expect(evaluate(defaultPolicy(), limited, a, c).gate).toBe("FAIL");
+		expect(
+			evaluate(defaultPolicy(), limited, limited, compare(limited, limited))
+				.gate,
+		).toBe("INCONCLUSIVE");
+		expect(evaluate(defaultPolicy(), limited, null, null).gate).toBe(
+			"INCONCLUSIVE",
+		);
+	});
 	it("tests already skipped in the baseline are not blamed on the change", async () => {
 		const a = await sample();
 		const skipped = evidence.parse({

@@ -60,6 +60,12 @@ export function evaluate(
 		}
 		const before = prev(id);
 		if (c.status === "PASSED") continue;
+		if (c.failure === "resource_limit" && before?.status === "PASSED") {
+			fail.push(
+				`Required check ${id} passed in the baseline and now stops at a limit: ${c.evidence}.`,
+			);
+			continue;
+		}
 		if (c.status === "BLOCKED") {
 			unknown.push(`Required check ${id} was blocked: ${c.evidence}.`);
 			continue;

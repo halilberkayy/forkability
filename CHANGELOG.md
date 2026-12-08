@@ -26,7 +26,7 @@ This file follows Keep a Changelog. Versions follow Semantic Versioning.
 ### Fixed
 
 - Tools in `node_modules/.bin`, such as `tsc` or `vitest`, could not start in Docker, so most projects with dependencies failed to build.
-- A container that runs out of memory or workspace is reported as BLOCKED, not as a failure of the project.
+- A container that runs out of memory or workspace is reported as BLOCKED. The gate fails only if that check passed in the baseline.
 - Skipped tests are recognized in colored output, and color codes are removed from excerpts.
 
 ## [0.1.0] - 2026-12-05

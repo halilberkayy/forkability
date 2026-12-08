@@ -101,6 +101,9 @@ export function compare(baseline: Evidence, current: Evidence): Comparison {
 			baseline.checks.find((p) => p.id === c.id)?.status ?? "NOT VERIFIED";
 		const base = { check: c.id, previous: prev, current: c.status };
 		const category = c.failure;
+		// It passed within the same limits before, so exceeding them is a change.
+		if (prev === "PASSED" && category === "resource_limit")
+			return { ...base, kind: "regression", category };
 		if (c.status === "BLOCKED" && prev !== "BLOCKED")
 			return { ...base, kind: "infrastructure", category };
 		if (prev === "PASSED" && c.status === "FAILED")

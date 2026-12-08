@@ -144,6 +144,7 @@ describe("passport", () => {
 			});
 			expect(full.stages[0].status).toBe("BLOCKED");
 			expect(full.stages[0].evidence).toContain("128 MiB");
+			expect(full.stages[0].failure).toBe("resource_limit");
 		},
 		90000,
 	);

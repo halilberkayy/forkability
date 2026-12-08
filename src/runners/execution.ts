@@ -228,17 +228,18 @@ export async function execute(
 				)
 					stages[i].evidence += ` | npm ${code[1]}`;
 			}
-			// The container ran out of room. That says nothing about the project.
+			// The container seems to have run out of room. The project controls this
+			// signal, so the gate only excuses it when the baseline did not pass.
 			const full =
 				policy.mode === "docker" &&
 				!r.ok &&
 				(r.detail === "Exit 137" ||
 					(i === 0 && /\bENOSPC\b|No space left on device/i.test(r.text)));
 			if (full) {
-				stages[i].failure = undefined;
+				stages[i].failure = "resource_limit";
 				for (const s of stages.slice(i)) {
 					s.status = "BLOCKED";
-					s.evidence = `The container reached its ${policy.memoryMiB} MiB memory and workspace limit`;
+					s.evidence = `Killed or out of space, most likely at the ${policy.memoryMiB} MiB container limit`;
 				}
 				break;
 			}

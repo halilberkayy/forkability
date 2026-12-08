@@ -55,6 +55,7 @@ export const stage = z.object({
 			"timeout",
 			"skipped_tests",
 			"offline_dependencies",
+			"resource_limit",
 		])
 		.optional(),
 	excerpt: z.string().max(1200).optional(),
