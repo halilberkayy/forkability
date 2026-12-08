@@ -2,18 +2,11 @@ import { mkdtemp, mkdir, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { inspect, snapshot } from "./inspect.js";
+import { lifecycle } from "./lifecycle.js";
 import { result, type Project, type Stage } from "../schemas/result.js";
 import { execute, type Policy } from "../runners/execution.js";
 import { run } from "../runners/process.js";
 import { publicMetadata } from "../security/redact.js";
-const LIFECYCLE = [
-	"prepublish",
-	...["install", "prepare", "build", "test"].flatMap((s) => [
-		`pre${s}`,
-		s,
-		`post${s}`,
-	]),
-];
 /** Script bodies of the project that gets executed, read from the snapshot before anything runs. */
 async function lifecycleScripts(
 	work: string,
@@ -23,10 +16,10 @@ async function lifecycleScripts(
 	const manifest = join(work, projects[0].path, "package.json");
 	const declared = JSON.parse(await readFile(manifest, "utf8")).scripts ?? {};
 	return Object.fromEntries(
-		LIFECYCLE.filter((k) => typeof declared[k] === "string").map((k) => [
-			k,
-			declared[k],
-		]),
+		Object.values(lifecycle)
+			.flat()
+			.filter((k) => typeof declared[k] === "string")
+			.map((k) => [k, declared[k]]),
 	);
 }
 export async function scan(input: string, policy: Policy) {

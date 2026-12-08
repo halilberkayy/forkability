@@ -326,6 +326,9 @@ describe("hostile or unsupported repositories never look verified", () => {
 		await captureBaseline(app, local);
 		await edit(manifest, '"test":', '"postinstall": "node -e 0", "test":');
 		expect(await signals()).toEqual(["install_script_changed"]);
+		await captureBaseline(app, local);
+		await edit(manifest, '"test":', '"dependencies": "node -e 0", "test":');
+		expect(await signals()).toEqual(["install_script_changed"]);
 	});
 
 	it.runIf(process.platform === "win32")(

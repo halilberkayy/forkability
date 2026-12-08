@@ -35,7 +35,7 @@ Unknown never becomes PASS, and the numeric score never overrides a failed requi
 | A check is blocked now (Docker unavailable, offline dependencies, timeout before it ran) | Infrastructure failure, gate INCONCLUSIVE |
 | Execution mode, report format or scoring version differ | Not comparable, gate INCONCLUSIVE |
 | Network, image, Node.js major version or platform differ | Listed as a limitation of the comparison |
-| Test files removed, install, build or test script changed (including `pre`, `post` and `prepare` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
+| Test files removed, install, build or test script changed (including `pre`, `post`, `prepare` and `dependencies` scripts), test configuration changed | Review signal, gate INCONCLUSIVE by default (`onReviewSignal`) |
 | Test files modified, lockfiles changed | Reported for information |
 
 Test files are recognized by name (`test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`). This is a heuristic signal: a legitimate refactor can trigger it, which is why the default is "review", not "fail".

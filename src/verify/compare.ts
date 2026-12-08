@@ -1,3 +1,4 @@
+import { lifecycle } from "../core/lifecycle.js";
 import type { CheckId, Evidence } from "./evidence.js";
 
 export type Outcome =
@@ -132,16 +133,10 @@ export function compare(baseline: Evidence, current: Evidence): Comparison {
 			review: false,
 		});
 	// npm runs the pre and post scripts as part of the same command.
-	// npm runs pre and post scripts as part of the same command, and npm ci also
-	// runs the prepare scripts.
-	const around = (name: string) => [`pre${name}`, name, `post${name}`];
 	for (const [names, signal] of [
-		[around("test"), "test_command_changed"],
-		[around("build"), "build_command_changed"],
-		[
-			[...around("install"), "prepublish", ...around("prepare")],
-			"install_script_changed",
-		],
+		[lifecycle.test, "test_command_changed"],
+		[lifecycle.build, "build_command_changed"],
+		[lifecycle.install, "install_script_changed"],
 	] as const)
 		for (const name of names) {
 			const a = baseline.inputs,
