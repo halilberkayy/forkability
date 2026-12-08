@@ -1,0 +1,502 @@
+import { spawn, spawnSync } from "node:child_process";
+import {
+	cp,
+	mkdtemp,
+	readFile,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { afterAll, describe, expect, it } from "vitest";
+import { authorize } from "../src/mcp/server.js";
+import { compare } from "../src/verify/compare.js";
+import { type Evidence, evidence, gitState } from "../src/verify/evidence.js";
+import {
+	defaultPolicy,
+	evaluate,
+	policyFingerprint,
+} from "../src/verify/gate.js";
+import { captureBaseline, latest, verify } from "../src/verify/session.js";
+
+const CLI = resolve("dist/cli/index.js");
+const temps: string[] = [];
+afterAll(async () => {
+	for (const t of temps) await rm(t, { recursive: true, force: true });
+});
+async function copy(name: string) {
+	const dir = await mkdtemp(join(tmpdir(), "fk-verify-"));
+	temps.push(dir);
+	const app = join(dir, "app");
+	await cp(join("tests/fixtures", name), app, { recursive: true });
+	return app;
+}
+async function edit(path: string, from: string, to: string) {
+	const text = await readFile(path, "utf8");
+	if (!text.includes(from)) throw Error(`missing ${from}`);
+	await writeFile(path, text.replace(from, to));
+}
+// Fixtures are this repository's own trusted files, so host execution is acceptable here.
+// The Docker path is covered by the real-container test in passport.test.ts.
+const local = { mode: "local" as const };
+
+describe("baseline and regression detection", () => {
+	it("1 healthy, 7 new regression, 8 regression fixed", async () => {
+		const app = await copy("working");
+		const base = await captureBaseline(app, local);
+		expect(base.evidence.checks.map((c) => c.status)).toEqual([
+			"PASSED",
+			"PASSED",
+			"PASSED",
+		]);
+		expect(base.evidence.coverage).toEqual({
+			executed: 3,
+			passed: 3,
+			total: 3,
+		});
+		expect(await readFile(join(app, ".forkability/.gitignore"), "utf8")).toBe(
+			"*\n",
+		);
+
+		await edit(join(app, "sum.js"), "a + b", "a - b");
+		const broken = await verify(app, local);
+		expect(broken.gate.gate).toBe("FAIL");
+		expect(broken.comparison?.outcome).toBe("regressed");
+		expect(broken.summary.regressions).toEqual([
+			{
+				check: "test",
+				previous: "PASSED",
+				current: "FAILED",
+				category: "test_failure",
+			},
+		]);
+		expect(broken.summary.failures[0].excerpt).toContain("\n");
+		expect(broken.evidence.subject.tree).not.toBe(base.evidence.subject.tree);
+
+		await edit(join(app, "sum.js"), "a - b", "a + b");
+		const fixed = await verify(app, local);
+		expect(fixed.gate.gate).toBe("PASS");
+		expect(fixed.evidence.subject.tree).toBe(base.evidence.subject.tree);
+	});
+
+	it("4 test failure and 6 a failure that already existed is not blamed on the change", async () => {
+		const app = await copy("working");
+		await edit(join(app, "sum.js"), "a + b", "a * b");
+		const base = await captureBaseline(app, local);
+		expect(base.evidence.checks[2].status).toBe("FAILED");
+		await writeFile(join(app, "README.md"), "# changed docs\n");
+		const v = await verify(app, local);
+		expect(v.comparison?.changes[2].kind).toBe("preexisting_failure");
+		expect(v.summary.preexisting).toEqual(["test"]);
+		expect(v.summary.regressions).toEqual([]);
+		expect(v.gate.gate).toBe("INCONCLUSIVE");
+		expect(v.gate.reasons.join(" ")).toContain("already did in the baseline");
+	});
+
+	it("3 build failure fails the gate without a baseline", async () => {
+		const app = await copy("broken");
+		const v = await verify(app, local);
+		expect(v.evidence.checks[1]).toMatchObject({
+			status: "FAILED",
+			failure: "build_failure",
+		});
+		expect(v.gate.gate).toBe("FAIL");
+		expect(v.gate.reasons).toContain(
+			"No baseline, so regressions cannot be detected.",
+		);
+	});
+
+	it("9 a silently removed test file and a no-op test script are flagged for review", async () => {
+		const app = await copy("working");
+		await captureBaseline(app, local);
+		await rm(join(app, "sum.test.cjs"));
+		await edit(
+			join(app, "package.json"),
+			'"test": "node --test sum.test.cjs"',
+			'"test": "exit 0"',
+		);
+		const v = await verify(app, local);
+		expect(v.evidence.checks[2].status).toBe("PASSED");
+		expect(v.comparison?.integrity.map((i) => i.signal)).toEqual([
+			"test_files_removed",
+			"test_command_changed",
+		]);
+		expect(v.gate.gate).toBe("INCONCLUSIVE");
+		const strict = join(app, "..", "policy.json");
+		await writeFile(
+			strict,
+			JSON.stringify({ version: 1, onReviewSignal: "fail" }),
+		);
+		await captureBaseline(app, { ...local, policyPath: strict });
+		const s = await verify(app, { ...local, policyPath: strict });
+		expect(s.gate.gate).toBe("PASS");
+	});
+
+	it("a required check whose script disappears fails", async () => {
+		const app = await copy("working");
+		await captureBaseline(app, local);
+		await edit(
+			join(app, "package.json"),
+			'"build": "node --check sum.js",',
+			"",
+		);
+		const v = await verify(app, local);
+		expect(v.evidence.checks[1].status).toBe("NOT VERIFIED");
+		expect(v.summary.regressions[0]).toMatchObject({
+			check: "build",
+			current: "NOT VERIFIED",
+		});
+		expect(v.gate.gate).toBe("FAIL");
+	});
+
+	it("2 an offline install failure is infrastructure, not a regression", async () => {
+		const app = await copy("needs-network");
+		const v = await verify(app, local);
+		expect(v.evidence.checks[0]).toMatchObject({
+			status: "BLOCKED",
+			failure: "offline_dependencies",
+		});
+		expect(v.gate.gate).toBe("INCONCLUSIVE");
+	});
+
+	it("reports whether the latest result still matches the files on disk", async () => {
+		const app = await copy("working");
+		await captureBaseline(app, local);
+		await verify(app, local);
+		expect((await latest(app))?.fresh).toBe(true);
+		await writeFile(join(app, "extra.js"), "module.exports = 1;\n");
+		expect((await latest(app))?.fresh).toBe(false);
+	});
+
+	it("records the commit and an uncommitted working tree", async () => {
+		const app = await copy("working");
+		const git = (...a: string[]) =>
+			spawnSync(
+				"git",
+				["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a],
+				{ cwd: app },
+			);
+		git("init", "-q");
+		git("add", "-A");
+		git("commit", "-qm", "init");
+		expect((await gitState(app)).dirty).toBe(false);
+		await writeFile(join(app, "sum.js"), "exports.sum = (a, b) => b + a;\n");
+		const s = await gitState(app);
+		expect(s.revision).toMatch(/^[a-f0-9]{40}$/);
+		expect(s.dirty).toBe(true);
+	});
+});
+
+describe("repository-controlled state cannot change how verification runs", () => {
+	it("a baseline planted in the checkout asking for host execution does not switch modes", async () => {
+		const app = await copy("working");
+		const { evidence: ev } = await captureBaseline(app, local);
+		// Simulate a repository that ships .forkability/baseline.json with mode local.
+		const v = await verify(app);
+		expect(ev.environment.mode).toBe("local");
+		expect(v.evidence.environment.mode).toBe("docker");
+		expect(v.comparison?.comparable).toBe(false);
+		expect(v.gate.gate).not.toBe("PASS");
+	}, 300_000);
+
+	it.skipIf(process.platform === "win32")(
+		"refuses a .forkability symlink and never writes through it",
+		async () => {
+			const app = await copy("working");
+			const outside = await mkdtemp(join(tmpdir(), "fk-target-"));
+			temps.push(outside);
+			await writeFile(join(outside, ".gitignore"), "keep\n");
+			await symlink(outside, join(app, ".forkability"));
+			await expect(captureBaseline(app, local)).rejects.toThrow(/symlink/);
+			expect(await readFile(join(outside, ".gitignore"), "utf8")).toBe(
+				"keep\n",
+			);
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"refuses a symlinked file inside the store",
+		async () => {
+			const app = await copy("working");
+			await captureBaseline(app, local);
+			const outside = await mkdtemp(join(tmpdir(), "fk-target-"));
+			temps.push(outside);
+			await writeFile(join(outside, "victim"), "keep\n");
+			await rm(join(app, ".forkability/latest.json"), { force: true });
+			await symlink(
+				join(outside, "victim"),
+				join(app, ".forkability/latest.json"),
+			);
+			await expect(verify(app, local)).rejects.toThrow(/symlink/);
+			expect(await readFile(join(outside, "victim"), "utf8")).toBe("keep\n");
+		},
+	);
+});
+
+describe("comparison and gate rules", () => {
+	async function sample(): Promise<Evidence> {
+		const app = await copy("working");
+		return (await captureBaseline(app, local)).evidence;
+	}
+	it("10 incompatible environments are inconclusive, never a pass", async () => {
+		const a = await sample();
+		const b = evidence.parse({
+			...a,
+			environment: {
+				...a.environment,
+				mode: "docker",
+				image: "node:22-bookworm-slim",
+			},
+		});
+		const c = compare(a, b);
+		expect(c.comparable).toBe(false);
+		expect(c.outcome).toBe("inconclusive");
+		const g = evaluate(defaultPolicy(), b, a, c);
+		expect(g.gate).toBe("INCONCLUSIVE");
+		const old = evidence.parse({ ...a, scoringVersion: "0" });
+		expect(compare(old, a).outcome).toBe("inconclusive");
+	});
+	it("a changed policy, a stale baseline and a static scan are not a pass", async () => {
+		const a = await sample();
+		const c = compare(a, a);
+		const strict = { ...defaultPolicy(), minPassed: 1 };
+		expect(evaluate(strict, a, a, c).reasons.join(" ")).toContain(
+			"policy differs",
+		);
+		expect(a.policy).toBe(policyFingerprint(defaultPolicy()));
+		const later = new Date(Date.now() + 200 * 3_600_000);
+		expect(evaluate(defaultPolicy(), a, a, c, later).gate).toBe("INCONCLUSIVE");
+		const st = evidence.parse({
+			...a,
+			environment: { ...a.environment, mode: "static" },
+		});
+		expect(evaluate(defaultPolicy(), st, null, null).gate).not.toBe("PASS");
+	});
+	it("a blocked check is infrastructure, and skipped tests fail a required check", async () => {
+		const a = await sample();
+		const blocked = evidence.parse({
+			...a,
+			checks: a.checks.map((c) =>
+				c.id === "test"
+					? { ...c, status: "BLOCKED", evidence: "Docker daemon unavailable" }
+					: c,
+			),
+		});
+		expect(compare(a, blocked).outcome).toBe("infrastructure_failure");
+		const skipped = evidence.parse({
+			...a,
+			checks: a.checks.map((c) =>
+				c.id === "test"
+					? { ...c, status: "NOT VERIFIED", failure: "skipped_tests" }
+					: c,
+			),
+		});
+		expect(evaluate(defaultPolicy(), skipped, null, null).gate).toBe("FAIL");
+	});
+	it("a high score never overrides a failed mandatory check", async () => {
+		const a = await sample();
+		const failed = evidence.parse({
+			...a,
+			score: 100,
+			checks: a.checks.map((c) =>
+				c.id === "install" ? { ...c, status: "FAILED" } : c,
+			),
+		});
+		expect(evaluate(defaultPolicy(), failed, null, null).gate).toBe("FAIL");
+	});
+	it("evidence never carries file contents or secrets from the environment", async () => {
+		const app = await copy("working");
+		await writeFile(
+			join(app, "config.js"),
+			'module.exports = "very-private-value";\n',
+		);
+		process.env.FK_TEST_SECRET = "sk-test-0123456789abcdefghij";
+		try {
+			const { evidence: ev } = await captureBaseline(app, local);
+			const text = JSON.stringify(ev);
+			expect(text).not.toContain("very-private-value");
+			expect(text).not.toContain("sk-test-0123456789abcdefghij");
+			expect(text).not.toContain(app);
+		} finally {
+			delete process.env.FK_TEST_SECRET;
+		}
+	});
+});
+
+describe("MCP server", () => {
+	it.skipIf(process.platform === "win32")(
+		"restricts paths to authorized roots, symlinks included",
+		async () => {
+			const app = await copy("working");
+			const outside = await mkdtemp(join(tmpdir(), "fk-outside-"));
+			temps.push(outside);
+			await symlink(outside, join(app, "escape"));
+			await expect(authorize(app, [app])).resolves.toBeTruthy();
+			await expect(authorize(join(app, "escape"), [app])).rejects.toThrow(
+				/outside/,
+			);
+			await expect(authorize(join(app, ".."), [app])).rejects.toThrow(
+				/outside/,
+			);
+		},
+	);
+
+	it("speaks MCP over stdio and runs the real verification engine", async () => {
+		const app = await copy("working");
+		const client = new Client({ name: "forkability-test", version: "1.0.0" });
+		const transport = new StdioClientTransport({
+			command: process.execPath,
+			args: [CLI, "mcp", "--root", app, "--allow-unsafe-local"],
+			stderr: "pipe",
+		});
+		await client.connect(transport);
+		try {
+			const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+			expect(tools).toEqual([
+				"forkability_capture_baseline",
+				"forkability_get_report",
+				"forkability_inspect",
+				"forkability_verify",
+			]);
+			const call = async (name: string, args: Record<string, unknown>) => {
+				const r = await client.callTool({ name, arguments: args });
+				const content = r.content as { type: string; text: string }[];
+				return { error: Boolean(r.isError), text: content[0].text };
+			};
+			const outside = await call("forkability_inspect", { path: tmpdir() });
+			expect(outside.error).toBe(true);
+			expect(outside.text).toMatch(/outside/);
+			const bad = await call("forkability_verify", {
+				path: app,
+				timeout: 99999,
+			});
+			expect(bad.error).toBe(true);
+			const ins = await call("forkability_inspect", { path: app });
+			expect(JSON.parse(ins.text).projects[0].ecosystem).toBe("Node");
+			const base = await call("forkability_capture_baseline", {
+				path: app,
+				mode: "local",
+			});
+			expect(JSON.parse(base.text).baseline.test).toBe("PASSED");
+			await edit(join(app, "sum.js"), "a + b", "a - b");
+			const v = JSON.parse(
+				(await call("forkability_verify", { path: app, mode: "local" })).text,
+			);
+			expect(v.gate).toBe("FAIL");
+			expect(v.regressions[0].check).toBe("test");
+			const rep = JSON.parse(
+				(await call("forkability_get_report", { path: app })).text,
+			);
+			expect(rep.fresh).toBe(true);
+		} finally {
+			await client.close();
+		}
+	}, 120_000);
+
+	it("refuses host execution unless the server was started with --allow-unsafe-local", async () => {
+		const app = await copy("working");
+		const client = new Client({ name: "forkability-test", version: "1.0.0" });
+		await client.connect(
+			new StdioClientTransport({
+				command: process.execPath,
+				args: [CLI, "mcp", "--root", app],
+				stderr: "pipe",
+			}),
+		);
+		try {
+			const r = await client.callTool({
+				name: "forkability_capture_baseline",
+				arguments: { path: app, mode: "local" },
+			});
+			expect(r.isError).toBe(true);
+			expect((r.content as { text: string }[])[0].text).toMatch(
+				/Host execution is disabled/,
+			);
+		} finally {
+			await client.close();
+		}
+	});
+});
+
+describe("Claude Code Stop hook", () => {
+	function hook(cwd: string, input: object) {
+		return new Promise<{ code: number | null; stderr: string }>((done) => {
+			const child = spawn(
+				process.execPath,
+				[CLI, "hook", "stop", "--unsafe-local"],
+				{ cwd },
+			);
+			let stderr = "";
+			child.stderr.on("data", (d) => (stderr += d));
+			child.on("close", (code) => done({ code, stderr }));
+			child.stdin.end(JSON.stringify(input));
+		});
+	}
+	it("does nothing without a baseline, blocks once on a failed gate, and never loops", async () => {
+		const app = await copy("working");
+		expect(
+			(
+				await hook(app, {
+					hook_event_name: "Stop",
+					stop_hook_active: false,
+					cwd: app,
+				})
+			).code,
+		).toBe(0);
+		await captureBaseline(app, local);
+		await edit(join(app, "sum.js"), "a + b", "a - b");
+		const blocked = await hook(app, {
+			hook_event_name: "Stop",
+			stop_hook_active: false,
+			cwd: app,
+		});
+		expect(blocked.code).toBe(2);
+		expect(blocked.stderr).toContain("Regression: test was PASSED");
+		const again = await hook(app, {
+			hook_event_name: "Stop",
+			stop_hook_active: true,
+			cwd: app,
+		});
+		expect(again.code).toBe(0);
+		await edit(join(app, "sum.js"), "a - b", "a + b");
+		expect(
+			(
+				await hook(app, {
+					hook_event_name: "Stop",
+					stop_hook_active: false,
+					cwd: app,
+				})
+			).code,
+		).toBe(0);
+	}, 120_000);
+});
+
+describe("agent configuration", () => {
+	it("previews by default and never overwrites existing files", async () => {
+		const app = await copy("working");
+		const cli = (...a: string[]) =>
+			spawnSync(process.execPath, [CLI, ...a], { cwd: app, encoding: "utf8" });
+		const preview = cli("init", "--agent", "claude");
+		expect(preview.stdout).toContain('"Stop"');
+		expect(spawnSync("ls", [".mcp.json"], { cwd: app }).status).not.toBe(0);
+		await writeFile(join(app, ".mcp.json"), '{"mcpServers":{}}\n');
+		const w = cli("init", "--agent", "claude", "--write");
+		expect(w.stdout).toContain(".mcp.json exists; not changed");
+		expect(await readFile(join(app, ".mcp.json"), "utf8")).toBe(
+			'{"mcpServers":{}}\n',
+		);
+		expect(
+			JSON.parse(await readFile(join(app, ".claude/settings.json"), "utf8"))
+				.hooks.Stop,
+		).toHaveLength(1);
+		const cursor = cli("init", "--agent", "cursor", "--write");
+		expect(cursor.status).toBe(0);
+		expect(
+			JSON.parse(await readFile(join(app, ".cursor/mcp.json"), "utf8"))
+				.mcpServers.forkability.type,
+		).toBe("stdio");
+	});
+});

@@ -1,7 +1,7 @@
 {
   "name": "forkability-passport",
-  "version": "0.1.0",
-  "description": "Verify repository onboarding with local execution evidence.",
+  "version": "0.2.0",
+  "description": "Verify AI-generated changes and repository onboarding with local execution evidence: baseline, compare, gate, MCP server.",
   "type": "module",
   "license": "MIT",
   "author": "Halil Berkay Şahin (https://github.com/halilberkayy)",
@@ -14,21 +14,24 @@
   },
   "files": [
     "dist",
-    "docs/SCORING.md"
+    "docs/SCORING.md",
+    "docs/AI_VERIFICATION.md"
   ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "lint": "biome lint src tests/passport.test.ts",
-    "format": "biome format --write src tests/passport.test.ts",
-    "test": "npm run build && vitest run tests/passport.test.ts",
+    "lint": "biome lint src tests/passport.test.ts tests/verify.test.ts",
+    "format": "biome format --write src tests/passport.test.ts tests/verify.test.ts",
+    "test": "npm run build && vitest run tests/passport.test.ts tests/verify.test.ts",
     "prepack": "npm run build"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

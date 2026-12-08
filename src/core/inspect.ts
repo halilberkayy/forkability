@@ -65,7 +65,11 @@ const ignore = new Set([
 	"coverage",
 	"forkability-output",
 ]);
-export async function snapshot(root: string, dest: string) {
+export async function snapshot(
+	root: string,
+	dest: string | null,
+	files: Map<string, string> = new Map(),
+) {
 	const digest = createHash("sha256");
 	let count = 0,
 		bytes = 0;
@@ -83,23 +87,20 @@ export async function snapshot(root: string, dest: string) {
 			)
 				continue;
 			const source = join(dir, e.name),
-				target = join(dest, relative(root, source));
+				target = dest === null ? null : join(dest, relative(root, source));
 			if (e.isDirectory()) {
-				await mkdir(target);
+				if (target) await mkdir(target);
 				await visit(source, depth + 1);
 			} else if (e.isFile()) {
 				bytes += (await lstat(source)).size;
 				if (bytes > 128 * 1024 * 1024) throw Error("Snapshot exceeds 128 MiB");
-				await copyFile(source, target);
+				if (target) await copyFile(source, target);
 				const contents = createHash("sha256")
-					.update(await readFile(target))
+					.update(await readFile(target ?? source))
 					.digest("hex");
-				digest.update(
-					`${JSON.stringify([
-						relative(root, source).split("\\").join("/"),
-						contents,
-					])}\n`,
-				);
+				const path = relative(root, source).split("\\").join("/");
+				files.set(path, contents);
+				digest.update(`${JSON.stringify([path, contents])}\n`);
 			}
 		}
 	}

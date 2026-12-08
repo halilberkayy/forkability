@@ -6,10 +6,19 @@ import { join } from "node:path";
 import { scan } from "../core/scanner.js";
 import { result, config } from "../schemas/result.js";
 import { reports, badge, write } from "../reporters/index.js";
+import { VERSION } from "../version.js";
+import { agentCommands } from "./agent.js";
 const help = `forkability scan <path or GitHub URL> [options]
+forkability baseline <path> [--docker|--unsafe-local] [--network] [--policy file]
+forkability verify <path> [--policy file] [--json]
+forkability compare <baseline.json> <current.json> [--json]
+forkability mcp [--root dir ...] [--allow-unsafe-local]
+forkability init --agent claude|codex|cursor [--write]
+forkability doctor [path]
 forkability report [--output directory] [--format html|json|markdown]
 forkability badge [--output directory]
 forkability init
+Verification exit codes: 0 PASS, 1 FAIL, 3 INCONCLUSIVE, 2 error.
 Options:
   --static-only         Inspect files (default)
   --docker              Run supported commands in a local Docker image
@@ -22,6 +31,9 @@ Options:
   --fail-below <score>  Exit 1 for scores below this threshold
   --verbose             Print scoring evidence
   --format <format>     Select report path to display
+  --policy <path>       Verification policy (trusted, never read from the repo)
+  --store <directory>   Where baselines live (default <path>/.forkability)
+  --json                Print the machine-readable summary
   --help, --version`;
 async function main() {
 	const {
@@ -43,6 +55,13 @@ async function main() {
 			verbose: { type: "boolean" },
 			format: { type: "string" },
 			"fail-below": { type: "string" },
+			policy: { type: "string" },
+			store: { type: "string" },
+			json: { type: "boolean" },
+			agent: { type: "string" },
+			write: { type: "boolean" },
+			root: { type: "string", multiple: true },
+			"allow-unsafe-local": { type: "boolean" },
 		},
 	});
 	if (v.help || (!cmd && !v.version)) {
@@ -50,9 +69,10 @@ async function main() {
 		return;
 	}
 	if (v.version) {
-		console.log("0.1.0");
+		console.log(VERSION);
 		return;
 	}
+	if (await agentCommands(cmd, input, extra, v)) return;
 	if (extra.length || (cmd !== "scan" && input))
 		throw Error("Unexpected positional argument");
 	const dir = v.output ?? "forkability-output",

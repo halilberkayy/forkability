@@ -7,6 +7,11 @@ import { execute, type Policy } from "../runners/execution.js";
 import { run } from "../runners/process.js";
 import { publicMetadata } from "../security/redact.js";
 export async function scan(input: string, policy: Policy) {
+	return (await scanDetailed(input, policy)).result;
+}
+/** Scan and also return the content hash of every snapshotted file (path -> sha256). */
+export async function scanDetailed(input: string, policy: Policy) {
+	const files = new Map<string, string>();
 	const temp = await mkdtemp(join(tmpdir(), "forkability-"));
 	try {
 		const home = join(temp, "home"),
@@ -51,9 +56,11 @@ export async function scan(input: string, policy: Policy) {
 			root = await realpath(input);
 			source = basename(root);
 		}
-		const snapshotHash = await snapshot(root, work);
+		const snapshotHash = await snapshot(root, work, files);
 		const projects = await inspect(work),
 			stages = await execute(work, projects, policy, home);
+		for (const s of stages)
+			if (s.excerpt) s.excerpt = s.excerpt.split(temp).join("<workspace>");
 		if (projects.length === 1) {
 			const p = projects[0];
 			for (const [index, s] of stages.entries()) {
@@ -129,7 +136,7 @@ export async function scan(input: string, policy: Policy) {
 							: passed
 								? "PARTIALLY VERIFIED"
 								: "NOT VERIFIED";
-		return result.parse(
+		const parsed = result.parse(
 			publicMetadata({
 				version: "0.1.0",
 				timestamp: new Date().toISOString(),
@@ -145,6 +152,7 @@ export async function scan(input: string, policy: Policy) {
 				status,
 			}),
 		);
+		return { result: parsed, files, root };
 	} finally {
 		await rm(temp, { recursive: true, force: true });
 	}

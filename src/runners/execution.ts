@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Project, Stage, Result } from "../schemas/result.js";
 import { run } from "./process.js";
+import { redact } from "../security/redact.js";
 export type Policy = Pick<
 	Result,
 	"mode" | "network" | "timeout" | "memoryMiB" | "cpus"
@@ -153,6 +154,7 @@ export async function execute(
 			}
 			const bin = python ? "python" : "npm";
 			stages[i].command = [bin, ...args].join(" ");
+			const started = Date.now();
 			const r =
 				policy.mode === "docker"
 					? await docker(["exec", container, bin, ...args])
@@ -165,6 +167,18 @@ export async function execute(
 						);
 			stages[i].status = r.ok ? "PASSED" : "FAILED";
 			stages[i].evidence = r.detail;
+			stages[i].durationMs = Date.now() - started;
+			const exit = r.detail.match(/^Exit (-?\d+)$/);
+			if (exit) stages[i].exitCode = Number(exit[1]);
+			if (!r.ok) {
+				stages[i].failure =
+					r.detail === "Time limit exceeded"
+						? "timeout"
+						: (["install_failure", "build_failure", "test_failure"] as const)[
+								i
+							];
+				stages[i].excerpt = redact(r.text, true).slice(-1200);
+			}
 			if (
 				i === 2 &&
 				r.ok &&
@@ -174,6 +188,7 @@ export async function execute(
 			) {
 				stages[i].status = "NOT VERIFIED";
 				stages[i].evidence = "Test output reports skipped or absent tests";
+				stages[i].failure = "skipped_tests";
 			}
 			if (!r.ok) {
 				const code = r.text.match(
@@ -213,6 +228,8 @@ export async function execute(
 				// Offline by default: a dependency missing from the empty cache says nothing
 				// about the repository, so this is not a failed installation.
 				stages[0].status = "BLOCKED";
+				stages[0].failure = "offline_dependencies";
+				stages[0].excerpt = undefined;
 				stages[0].evidence =
 					"Dependencies are not available offline. Rerun with --network to allow installation.";
 				for (const s of stages.slice(1)) {

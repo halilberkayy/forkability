@@ -45,6 +45,19 @@ export const stage = z.object({
 	status: z.enum(["PASSED", "FAILED", "BLOCKED", "NOT VERIFIED"]),
 	evidence: z.string(),
 	command: z.string().optional(),
+	durationMs: z.number().int().nonnegative().optional(),
+	exitCode: z.number().int().optional(),
+	failure: z
+		.enum([
+			"install_failure",
+			"build_failure",
+			"test_failure",
+			"timeout",
+			"skipped_tests",
+			"offline_dependencies",
+		])
+		.optional(),
+	excerpt: z.string().max(1200).optional(),
 });
 export type Stage = z.infer<typeof stage>;
 export const result = z.object({

@@ -4,11 +4,36 @@
 
 [![CI](https://github.com/halilberkayy/forkability/actions/workflows/ci.yml/badge.svg)](https://github.com/halilberkayy/forkability/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)
 
-**Make every repository prove it works.** Inspect a checkout, then opt in to running its install, build and test commands. Each scan writes an offline HTML passport, a JSON evidence record and an SVG badge.
+**Your AI says it works. Prove it.** Forkability records what a repository's own install, build and test commands do in a clean, offline container, before and after an AI coding agent changes it, and tells you what regressed, what was already broken and what cannot be established. It also inspects any checkout and writes an offline HTML passport, a JSON evidence record and an SVG badge. No account, no cloud, no AI API.
 
 [Open the example passport](docs/demo/forkability-report.html) · [Read its JSON](docs/demo/forkability-report.json)
 
 READMEs drift. The install line still says `yarn`, the test script was renamed, a dependency vanished from the registry, and nobody notices until a new contributor spends an evening on it. Forkability Passport starts from a clean clone the way that contributor would, runs only the commands the project itself declares, and writes down what happened. Website and FAQ: [halilberkayy.github.io/forkability](https://halilberkayy.github.io/forkability/).
+
+## Verify an agent's work
+
+```sh
+forkability baseline .   # before the agent starts
+# ... Claude Code, Codex, Cursor or a person changes the code ...
+forkability verify .     # exit 0 PASS, 1 FAIL, 3 INCONCLUSIVE
+```
+
+```text
+GATE FAIL | regressed | tree c17de40431ea (uncommitted changes)
+  install  PASSED        -> PASSED
+  build    PASSED        -> PASSED
+  test     PASSED        -> FAILED
+  - Required check test failed: Exit 1.
+  - Regression: test was PASSED in the baseline and is FAILED now.
+```
+
+A test command tells you whether it succeeded in your current environment. `verify` tells you what changed since the baseline under the same recorded conditions: a check that newly fails, a failure that already existed (not blamed on the change), a check that lost its command, a blocked run (no Docker, dependencies unavailable offline), and changes that need a human look, such as deleted test files or a test script replaced with `exit 0`. Unknown never becomes PASS.
+
+- `forkability init --agent claude` sets up the local MCP server and an optional Stop hook that verifies before Claude Code finishes and sends failures back once. Tested in a real Claude Code session.
+- `forkability mcp` is a stdio MCP server with `forkability_inspect`, `forkability_capture_baseline`, `forkability_verify` and `forkability_get_report`, usable from Codex and Cursor through their MCP configuration (not yet tested in those clients).
+- `forkability doctor` checks Node.js, git, Docker, the images and the baseline.
+
+Guide, policy format, exit codes and limitations: [docs/AI_VERIFICATION.md](docs/AI_VERIFICATION.md). Real recorded run: [docs/demo/ai-verify.md](docs/demo/ai-verify.md). Passing checks do not prove the code is correct or secure, and local reports are not tamper-proof against an agent that can edit them.
 
 ## Quick start
 
